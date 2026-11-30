@@ -146,6 +146,18 @@ oci:
 .PHONY: test-oci
 .ONESHELL:
 test-oci:
+	@set -e
+	# GitHub ubuntu-26.04 runners: Ubuntu (25.04+) ships an AppArmor profile for
+	# fusermount3 which denies the unionfs-fuse config session mount below
+	# /opt/vyatta/config inside the container ("fusermount: mount failed:
+	# Permission denied"). Every commit then fails. Unload the profile for the
+	# test run and restore it afterwards.
+	aa_profile=fusermount3
+	if grep -qs "^$$aa_profile " /sys/kernel/security/apparmor/profiles; then
+		echo "I: unloading host AppArmor profile $$aa_profile for the test run"
+		echo -n $$aa_profile > /sys/kernel/security/apparmor/.remove
+		trap "apparmor_parser --replace /etc/apparmor.d/$$aa_profile" EXIT
+	fi
 	scripts/check-oci-container --debug $(if $(OCI_PATH),--image $(OCI_PATH),) $(filter-out $@,$(MAKECMDGOALS))
 
 .PHONY: clean
