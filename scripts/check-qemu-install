@@ -939,6 +939,58 @@ def verify_ifname_has_mac(c, log, ifname, expected_mac):
     log.info(f"'{ifname}' is on the expected NIC ({expected_mac})")
 
 
+def rename_interface(c, log, old, new, expect='on the next boot'):
+    """ Rename an ethernet interface from op-mode, confirming the prompt.
+        Returns the command's output. """
+    log.info(f"Renaming '{old}' to '{new}'")
+    c.sendline(f'rename interfaces ethernet {old} to {new}')
+    i = c.expect([r'Rename the interface\? \[y/N\]', op_mode_prompt])
+    out = c.before.decode(errors='replace')
+    if i != 0:
+        raise Exception(f"'rename interfaces ethernet {old} to {new}' did not "
+                        f'ask for confirmation:\n{out}')
+    c.sendline('y')
+    c.expect(op_mode_prompt)
+    out = ansi_escape.sub('', out + c.before.decode(errors='replace'))
+    if expect not in out:
+        raise Exception(f"renaming '{old}' to '{new}' did not say "
+                        f'{expect!r}:\n{out}')
+    return out
+
+
+def get_pending_renames(c, mapping_file):
+    """ The renames the next boot carries out, as {old: new}. """
+    tmp = get_cmd_output(
+        c, f"sudo jq -c '.pending // {{}}' {mapping_file}")
+    return json.loads(tmp)
+
+
+def verify_interface_config(c, log, ifname, address, peer):
+    """ The configuration followed the interface to its new name: its own
+        address, and a pseudo-ethernet on top of it which refers to it by
+        name. Both are read from the kernel, so this also proves the boot
+        loaded the renamed configuration rather than failing on it. """
+    tmp = get_cmd_output(c, f'ip -br addr show dev {ifname}')
+    if address not in tmp:
+        raise Exception(f"'{ifname}' does not carry {address} - its "
+                        f'configuration did not follow the rename: {tmp!r}')
+    tmp = get_cmd_output(c, f'ip -br link show dev {peer}')
+    if not tmp.startswith(f'{peer}@{ifname} '):
+        raise Exception(f"'{peer}' is not on top of '{ifname}' - a "
+                        f'reference was not renamed: {tmp!r}')
+    log.info(f"'{ifname}' carries {address} and '{peer}' sits on it")
+
+
+def verify_sysctl(c, log, ifname, value):
+    """ A per-interface kernel parameter names the interface inside its key,
+        and has to follow it to its new name as well. """
+    tmp = get_cmd_output(c, f'sysctl -n net.ipv4.conf.{ifname}.arp_ignore')
+    if tmp != str(value):
+        raise Exception(f"'{ifname}' has arp_ignore {tmp!r}, expected "
+                        f'{value} - its sysctl parameter did not follow')
+    log.info(f"'{ifname}' has arp_ignore {value}")
+
+
 def verify_vmware_firmware(c, log, count=VMWARE_PORT_LABEL_COUNT):
     """ The VMware variant of the naming tests is only worth anything if the
         guest really believes it runs on VMware. Both signals the store looks
@@ -1996,6 +2048,100 @@ try:
         loginVM(c, log)
         ifname_diagnostics(c, mapping_file)
         verify_eth_mac_mapping(c, log)
+
+        # T9630: renaming an interface is one command, and the configuration
+        # moves with it - its own node and every reference to it. Nothing
+        # changes on the running system, the next boot renames both at once.
+        # eth3 takes a new name, eth4 and eth5 swap theirs.
+        mac = {i: f'{macbase}:{i:02x}'.lower() for i in (3, 4, 5)}
+        log.info('Configuring eth3..eth5 for the rename tests')
+        c.sendline('configure')
+        c.expect(cfg_mode_prompt)
+        for i in (3, 4, 5):
+            for command in (
+                    f'set interfaces ethernet eth{i} address 10.93.{i}.1/24',
+                    f'set interfaces pseudo-ethernet peth{i} source-interface eth{i}',
+                    f'set system sysctl parameter net.ipv4.conf.eth{i}.arp_ignore value {i - 2}'):
+                c.sendline(command)
+                c.expect(cfg_mode_prompt)
+        c.sendline('commit')
+        c.expect(cfg_mode_prompt)
+        c.sendline('save')
+        c.expect(cfg_mode_prompt)
+        c.sendline('exit')
+        c.expect(op_mode_prompt)
+
+        rename_interface(c, log, 'eth3', 'eth23')
+        rename_interface(c, log, 'eth4', 'eth5', expect='swap names')
+        tmp = get_pending_renames(c, mapping_file)
+        if tmp != {'eth3': 'eth23', 'eth4': 'eth5', 'eth5': 'eth4'}:
+            raise Exception(f'unexpected pending renames: {tmp}')
+        # the running system keeps its names until the reboot
+        for i in (3, 4, 5):
+            verify_ifname_has_mac(c, log, f'eth{i}', mac[i])
+
+        # renaming back cancels, and does not need a reboot to do so
+        rename_interface(c, log, 'eth23', 'eth3', expect='is cancelled')
+        tmp = get_pending_renames(c, mapping_file)
+        if tmp != {'eth4': 'eth5', 'eth5': 'eth4'}:
+            raise Exception(f'renaming back did not cancel: {tmp}')
+        rename_interface(c, log, 'eth3', 'eth23')
+        tmp = get_pending_renames(c, mapping_file)
+        if tmp != {'eth3': 'eth23', 'eth4': 'eth5', 'eth5': 'eth4'}:
+            raise Exception(f'unexpected pending renames: {tmp}')
+
+        log.info('Rebooting - the renames must take effect together')
+        c.sendline('reboot now')
+        waitForLogin(c, log)
+        loginVM(c, log)
+        ifname_diagnostics(c, mapping_file)
+        verify_ifname_has_mac(c, log, 'eth23', mac[3])
+        verify_ifname_has_mac(c, log, 'eth4', mac[5])
+        verify_ifname_has_mac(c, log, 'eth5', mac[4])
+        if get_cmd_output(c, 'ip -br link show dev eth3 2>/dev/null | wc -l') != '0':
+            raise Exception("'eth3' still exists after it was renamed")
+        verify_interface_config(c, log, 'eth23', '10.93.3.1/24', 'peth3')
+        verify_interface_config(c, log, 'eth4', '10.93.5.1/24', 'peth5')
+        verify_interface_config(c, log, 'eth5', '10.93.4.1/24', 'peth4')
+        verify_sysctl(c, log, 'eth23', 1)
+        verify_sysctl(c, log, 'eth4', 3)
+        verify_sysctl(c, log, 'eth5', 2)
+        tmp = get_pending_renames(c, mapping_file)
+        if tmp:
+            raise Exception(f'renames still pending after the boot: {tmp}')
+        tmp = get_cmd_output(
+            c, 'sudo grep -c -E "ethernet eth3( |$)" /config/config.boot || true')
+        if tmp != '0':
+            raise Exception("config.boot still configures 'eth3'")
+
+        # ... and back again, leaving slot order for the tests below
+        rename_interface(c, log, 'eth23', 'eth3')
+        rename_interface(c, log, 'eth5', 'eth4', expect='swap names')
+        c.sendline('reboot now')
+        waitForLogin(c, log)
+        loginVM(c, log)
+        ifname_diagnostics(c, mapping_file)
+        verify_eth_mac_mapping(c, log)
+        for i in (3, 4, 5):
+            verify_interface_config(c, log, f'eth{i}', f'10.93.{i}.1/24',
+                                    f'peth{i}')
+            verify_sysctl(c, log, f'eth{i}', i - 2)
+        log.info('Interfaces were renamed together with their configuration')
+
+        c.sendline('configure')
+        c.expect(cfg_mode_prompt)
+        for i in (3, 4, 5):
+            for command in (f'delete interfaces pseudo-ethernet peth{i}',
+                            f'delete interfaces ethernet eth{i} address',
+                            f'delete system sysctl parameter net.ipv4.conf.eth{i}.arp_ignore'):
+                c.sendline(command)
+                c.expect(cfg_mode_prompt)
+        c.sendline('commit')
+        c.expect(cfg_mode_prompt)
+        c.sendline('save')
+        c.expect(cfg_mode_prompt)
+        c.sendline('exit')
+        c.expect(op_mode_prompt)
 
         # A card which appears after boot must be named after the interfaces
         # already known, never among them. Both slots used here sit between
