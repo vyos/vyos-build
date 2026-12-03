@@ -93,10 +93,11 @@ if [ -d ${PATCH_DIR} ]; then
     ORIG_TAR=$(ls SOURCES/mlnx-ofed-kernel_*.orig.tar.xz)
     ORIG_DIR=$(mktemp -d)
     tar -C ${ORIG_DIR} -xf ${ORIG_TAR}
-    for patch in $(ls ${PATCH_DIR})
+    for patch in "${PATCH_DIR}"/*
     do
-        echo "I: Apply patch: ${PATCH_DIR}/${patch}"
-        patch -d ${ORIG_DIR}/mlnx-ofed-kernel-* -p1 < ${PATCH_DIR}/${patch}
+        [ -e "${patch}" ] || continue
+        echo "I: Apply patch: ${patch}"
+        patch -d ${ORIG_DIR}/mlnx-ofed-kernel-* -p1 < "${patch}"
     done
     tar -C ${ORIG_DIR} -cJf ${ORIG_TAR} .
     rm -rf ${ORIG_DIR}
