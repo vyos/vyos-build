@@ -1,11 +1,5 @@
 [[packages]]
 name = "wpa"
-commit_id = "debian/2%2.10-12"
+commit_id = "debian/2%2.11-8"
 scm_url = "https://salsa.debian.org/debian/wpa"
-build_cmd = "/bin/true"
 
-[[packages]]
-name = "hostap"
-commit_id = "525bbfca3"
-scm_url = "https://git.w1.fi/hostap.git"
-build_cmd = "cd ..; y | ./build.sh"
