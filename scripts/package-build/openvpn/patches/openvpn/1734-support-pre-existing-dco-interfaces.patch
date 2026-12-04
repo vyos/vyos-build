@@ -39,8 +39,8 @@ diff --git a/src/openvpn/dco_linux.c b/src/openvpn/dco_linux.c
 index 56f6259..777b43c 100644
 --- a/src/openvpn/dco_linux.c
 +++ b/src/openvpn/dco_linux.c
-@@ -502,6 +502,19 @@
-     CLEAR(dco);
+@@ -545,6 +545,19 @@
+     CLEAR(*dco);
  }
  
 +static const char *
@@ -59,7 +59,7 @@ index 56f6259..777b43c 100644
  int
  open_tun_dco(struct tuntap *tt, openvpn_net_ctx_t *ctx, const char *dev)
  {
-@@ -509,11 +522,30 @@
+@@ -552,11 +565,30 @@
      ASSERT(tt->type == DEV_TYPE_TUN);
  
      int ret = net_iface_new(ctx, dev, OVPN_FAMILY_NAME, &tt->dco);
@@ -91,7 +91,7 @@ index 56f6259..777b43c 100644
  
      tt->dco.ifindex = if_nametoindex(dev);
      if (!tt->dco.ifindex)
-@@ -521,7 +553,7 @@
+@@ -564,7 +596,7 @@
          msg(M_FATAL, "DCO: cannot retrieve ifindex for interface %s", dev);
      }
  
@@ -100,7 +100,7 @@ index 56f6259..777b43c 100644
  }
  
  void
-@@ -529,7 +561,10 @@
+@@ -572,7 +604,10 @@
  {
      msg(D_DCO_DEBUG, __func__);
  
@@ -202,7 +202,7 @@ diff --git a/src/openvpn/networking_sitnl.c b/src/openvpn/networking_sitnl.c
 index a396255..9d07638 100644
 --- a/src/openvpn/networking_sitnl.c
 +++ b/src/openvpn/networking_sitnl.c
-@@ -1432,8 +1432,18 @@
+@@ -1477,8 +1477,18 @@
      return 0;
  }
  
@@ -223,7 +223,7 @@ index a396255..9d07638 100644
  {
      struct sitnl_link_req req = {};
      int ifindex = if_nametoindex(iface);
-@@ -1450,9 +1460,15 @@
+@@ -1495,9 +1505,15 @@
      req.i.ifi_family = AF_PACKET;
      req.i.ifi_index = ifindex;
  
@@ -240,7 +240,7 @@ index a396255..9d07638 100644
      if (ret < 0)
      {
          msg(D_ROUTE, "%s: cannot retrieve iface %s: %s (%d)", __func__, iface, strerror(-ret), ret);
-@@ -1464,6 +1480,82 @@
+@@ -1509,6 +1525,82 @@
      return 0;
  }
  
