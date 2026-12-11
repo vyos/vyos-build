@@ -29,10 +29,11 @@ fi
 # See https://vyos.dev/T6162
 PATCH_DIR=${CWD}/patches/${DRIVER_NAME}
 if [ -d $PATCH_DIR ]; then
-    for patch in $(ls ${PATCH_DIR})
+    for patch in "${PATCH_DIR}"/*
     do
-        echo "I: Apply patch: ${PATCH_DIR}/${patch}"
-        patch -p1 < ${PATCH_DIR}/${patch}
+        [ -e "${patch}" ] || continue
+        echo "I: Apply patch: ${patch}"
+        patch -p1 < "${patch}"
     done
 fi
 

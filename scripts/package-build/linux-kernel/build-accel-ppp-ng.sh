@@ -51,10 +51,11 @@ git clean --force -d -x
 PATCH_DIR=${CWD}/patches/accel-ppp-ng
 if [ -d $PATCH_DIR ]; then
     cd ${ACCEL_SRC}
-    for patch in $(ls ${PATCH_DIR})
+    for patch in "${PATCH_DIR}"/*
     do
-        echo "I: Apply patch: ${PATCH_DIR}/${patch}"
-        patch -p1 < ${PATCH_DIR}/${patch}
+        [ -e "${patch}" ] || continue
+        echo "I: Apply patch: ${patch}"
+        patch -p1 < "${patch}"
     done
 fi
 
