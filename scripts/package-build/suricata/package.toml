@@ -1,0 +1,5 @@
+[[packages]]
+name = "suricata"
+commit_id = "debian/1%8.0.9-1"
+scm_url = "https://salsa.debian.org/pkg-suricata-team/pkg-suricata.git"
+pre_build_hook = "find . -name .github -type d -prune -exec rm -rf {} +"
