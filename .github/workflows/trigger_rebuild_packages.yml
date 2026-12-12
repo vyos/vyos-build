@@ -99,6 +99,8 @@ jobs:
               - 'scripts/package-build/squid/**'
             strongswan:
               - 'scripts/package-build/strongswan/**'
+            suricata:
+              - 'scripts/package-build/suricata/**'
             tacacs:
               - 'scripts/package-build/tacacs/**'
             telegraf:
@@ -280,6 +282,10 @@ jobs:
 
           if [ "${{ steps.changes.outputs.strongswan }}" == "true" ]; then
             trigger_build "strongswan"
+          fi
+
+          if [ "${{ steps.changes.outputs.suricata }}" == "true" ]; then
+            trigger_build "suricata"
           fi
 
           if [ "${{ steps.changes.outputs.tacacs }}" == "true" ]; then

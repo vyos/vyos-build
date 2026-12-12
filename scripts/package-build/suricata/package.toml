@@ -1,0 +1,4 @@
+[[packages]]
+name = "suricata"
+commit_id = "debian/1%8.0.8-1_deb12+1"
+scm_url = "https://salsa.debian.org/pkg-suricata-team/pkg-suricata.git"
