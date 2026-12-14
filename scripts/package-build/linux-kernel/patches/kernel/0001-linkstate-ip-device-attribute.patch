@@ -27,7 +27,7 @@ Refreshed against Linux 6.18.x:
  8 files changed, 34 insertions(+)
 
 diff --git a/Documentation/networking/ip-sysctl.rst b/Documentation/networking/ip-sysctl.rst
-index 9b8a1980bb54..bfc0d98ee8fb 100644
+index 3ba9ad787d6f..4bd7bc6d208f 100644
 --- a/Documentation/networking/ip-sysctl.rst
 +++ b/Documentation/networking/ip-sysctl.rst
 @@ -2046,6 +2046,17 @@ src_valid_mark - BOOLEAN
@@ -61,7 +61,7 @@ index 6032eea2539a..b3ecf2a418af 100644
  struct in_ifaddr {
  	struct hlist_node	addr_lst;
 diff --git a/include/linux/ipv6.h b/include/linux/ipv6.h
-index 3a58998bccfe..30ec85eb1f07 100644
+index bae015df41b5..a52ed61b954f 100644
 --- a/include/linux/ipv6.h
 +++ b/include/linux/ipv6.h
 @@ -91,6 +91,7 @@ struct ipv6_devconf {
@@ -135,10 +135,10 @@ index 8f651cafcb2a..e4981eca8330 100644
  		.procname	= "ioam6_id",
  		.data		= &ipv6_devconf.ioam6_id,
 diff --git a/net/ipv6/route.c b/net/ipv6/route.c
-index af376b9568e2..f1f98a6e2cfb 100644
+index 89aca902f976..905a9da5f698 100644
 --- a/net/ipv6/route.c
 +++ b/net/ipv6/route.c
-@@ -718,6 +718,14 @@ static inline void rt6_probe(struct fib6_nh *fib6_nh)
+@@ -732,6 +732,14 @@ static inline void rt6_probe(struct fib6_nh *fib6_nh)
  }
  #endif
  
@@ -153,7 +153,7 @@ index af376b9568e2..f1f98a6e2cfb 100644
  /*
   * Default Router Selection (RFC 2461 6.3.6)
   */
-@@ -759,6 +767,8 @@ static int rt6_score_route(const struct fib6_nh *nh, u32 fib6_flags, int oif,
+@@ -773,6 +781,8 @@ static int rt6_score_route(const struct fib6_nh *nh, u32 fib6_flags, int oif,
  
  	if (!m && (strict & RT6_LOOKUP_F_IFACE))
  		return RT6_NUD_FAIL_HARD;
