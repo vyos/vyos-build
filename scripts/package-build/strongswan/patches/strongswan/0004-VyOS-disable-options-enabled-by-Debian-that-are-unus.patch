@@ -1,7 +1,7 @@
-From 76b5eea5a0fefa38b1a85c29767b5334c70ae446 Mon Sep 17 00:00:00 2001
+From 53feabe26901fb3c4f4c168e1510a79ffaf4b5d9 Mon Sep 17 00:00:00 2001
 From: Christian Poessinger <christian@poessinger.com>
 Date: Tue, 27 Dec 2022 13:36:43 +0000
-Subject: [PATCH] VyOS: disable options enabled by Debian that are unused
+Subject: [PATCH 1/2] VyOS: disable options enabled by Debian that are unused
 
 VyOS does not implement CLI options for all options exposed by Debian.
 
@@ -13,53 +13,29 @@ In addition we have no LED, LDAP and SQL configuration knows, thus we spare
 the plugins.
 ---
  debian/libcharon-extauth-plugins.install      |  1 -
- debian/libcharon-extra-plugins.install        |  9 -------
- debian/libstrongswan-extra-plugins.install    | 26 -------------------
+ debian/libcharon-extra-plugins.install        |  6 -----
+ debian/libstrongswan-extra-plugins.install    | 25 -------------------
  debian/libstrongswan-standard-plugins.install |  4 ---
- debian/libstrongswan.install                  | 12 ---------
- debian/rules                                  | 17 +++++++-----
+ debian/libstrongswan.install                  | 13 ----------
+ debian/rules                                  | 16 +++++++-----
  debian/strongswan-libcharon.install           |  2 --
  debian/strongswan-nm.install                  |  5 ----
- 8 files changed, 10 insertions(+), 66 deletions(-)
+ 8 files changed, 10 insertions(+), 62 deletions(-)
 
 diff --git a/debian/libcharon-extauth-plugins.install b/debian/libcharon-extauth-plugins.install
-index 63d0eee92..f58b59984 100644
+index 3ffb0eee7..d4a0ee9a1 100644
 --- a/debian/libcharon-extauth-plugins.install
 +++ b/debian/libcharon-extauth-plugins.install
-@@ -19,4 +19,3 @@ etc/strongswan.d/charon/eap-mschapv2.conf
- etc/strongswan.d/charon/xauth-generic.conf
+@@ -9,4 +9,3 @@ usr/share/strongswan/templates/config/plugins/eap-mschapv2.conf
+ # configuration files
+ etc/strongswan.d/charon/eap-mschapv2.conf
  etc/strongswan.d/charon-cmd/eap-mschapv2.conf
- etc/strongswan.d/charon-cmd/xauth-generic.conf
 -etc/strongswan.d/charon-nm/eap-mschapv2.conf
 diff --git a/debian/libcharon-extra-plugins.install b/debian/libcharon-extra-plugins.install
-index 22ae363ee..ef6dcd7a1 100644
+index e2abe86a3..ef6dcd7a1 100644
 --- a/debian/libcharon-extra-plugins.install
 +++ b/debian/libcharon-extra-plugins.install
-@@ -13,7 +13,6 @@ usr/lib/ipsec/plugins/libstrongswan-error-notify.so
- usr/lib/ipsec/plugins/libstrongswan-forecast.so
- usr/lib/ipsec/plugins/libstrongswan-ha.so
- usr/lib/ipsec/plugins/libstrongswan-kernel-libipsec.so
--usr/lib/ipsec/plugins/libstrongswan-led.so
- usr/lib/ipsec/plugins/libstrongswan-lookip.so
- #usr/lib/ipsec/plugins/libstrongswan-medsrv.so
- #usr/lib/ipsec/plugins/libstrongswan-medcli.so
-@@ -36,7 +35,6 @@ usr/share/strongswan/templates/config/plugins/error-notify.conf
- usr/share/strongswan/templates/config/plugins/forecast.conf
- usr/share/strongswan/templates/config/plugins/ha.conf
- usr/share/strongswan/templates/config/plugins/kernel-libipsec.conf
--usr/share/strongswan/templates/config/plugins/led.conf
- usr/share/strongswan/templates/config/plugins/lookip.conf
- #usr/share/strongswan/templates/config/plugins/medsrv.conf
- #usr/share/strongswan/templates/config/plugins/medcli.conf
-@@ -61,7 +59,6 @@ etc/strongswan.d/charon/error-notify.conf
- etc/strongswan.d/charon/forecast.conf
- etc/strongswan.d/charon/ha.conf
- etc/strongswan.d/charon/kernel-libipsec.conf
--etc/strongswan.d/charon/led.conf
- etc/strongswan.d/charon/lookip.conf
- #etc/strongswan.d/charon/medsrv.conf
- #etc/strongswan.d/charon/medcli.conf
-@@ -69,12 +66,6 @@ etc/strongswan.d/charon/tnc-tnccs.conf
+@@ -66,12 +66,6 @@ etc/strongswan.d/charon/tnc-tnccs.conf
  etc/strongswan.d/charon/unity.conf
  etc/strongswan.d/charon/xauth-eap.conf
  etc/strongswan.d/charon/xauth-pam.conf
@@ -73,10 +49,10 @@ index 22ae363ee..ef6dcd7a1 100644
  etc/strongswan.d/charon-cmd/eap-gtc.conf
  etc/strongswan.d/charon-cmd/eap-identity.conf
 diff --git a/debian/libstrongswan-extra-plugins.install b/debian/libstrongswan-extra-plugins.install
-index d00691503..3db1af5b5 100644
+index cec3afce6..a6146fa35 100644
 --- a/debian/libstrongswan-extra-plugins.install
 +++ b/debian/libstrongswan-extra-plugins.install
-@@ -13,7 +13,6 @@ usr/lib/ipsec/plugins/libstrongswan-gcrypt.so
+@@ -12,7 +12,6 @@ usr/lib/ipsec/plugins/libstrongswan-fips-prf.so
  usr/lib/ipsec/plugins/libstrongswan-gmp.so
  usr/lib/ipsec/plugins/libstrongswan-hmac.so
  usr/lib/ipsec/plugins/libstrongswan-kdf.so
@@ -84,7 +60,7 @@ index d00691503..3db1af5b5 100644
  usr/lib/ipsec/plugins/libstrongswan-md5.so
  usr/lib/ipsec/plugins/libstrongswan-mgf1.so
  usr/lib/ipsec/plugins/libstrongswan-pgp.so
-@@ -38,7 +37,6 @@ usr/share/strongswan/templates/config/plugins/gcrypt.conf
+@@ -36,7 +35,6 @@ usr/share/strongswan/templates/config/plugins/fips-prf.conf
  usr/share/strongswan/templates/config/plugins/gmp.conf
  usr/share/strongswan/templates/config/plugins/hmac.conf
  usr/share/strongswan/templates/config/plugins/kdf.conf
@@ -92,7 +68,7 @@ index d00691503..3db1af5b5 100644
  usr/share/strongswan/templates/config/plugins/md5.conf
  usr/share/strongswan/templates/config/plugins/mgf1.conf
  usr/share/strongswan/templates/config/plugins/pgp.conf
-@@ -63,7 +61,6 @@ etc/strongswan.d/charon/gcrypt.conf
+@@ -60,7 +58,6 @@ etc/strongswan.d/charon/fips-prf.conf
  etc/strongswan.d/charon/gmp.conf
  etc/strongswan.d/charon/hmac.conf
  etc/strongswan.d/charon/kdf.conf
@@ -100,7 +76,7 @@ index d00691503..3db1af5b5 100644
  etc/strongswan.d/charon/md5.conf
  etc/strongswan.d/charon/mgf1.conf
  etc/strongswan.d/charon/pgp.conf
-@@ -88,7 +85,6 @@ etc/strongswan.d/charon-cmd/gcrypt.conf
+@@ -84,7 +81,6 @@ etc/strongswan.d/charon-cmd/fips-prf.conf
  etc/strongswan.d/charon-cmd/gmp.conf
  etc/strongswan.d/charon-cmd/hmac.conf
  etc/strongswan.d/charon-cmd/kdf.conf
@@ -108,7 +84,7 @@ index d00691503..3db1af5b5 100644
  etc/strongswan.d/charon-cmd/md5.conf
  etc/strongswan.d/charon-cmd/mgf1.conf
  etc/strongswan.d/charon-cmd/pkcs11.conf
-@@ -98,28 +94,6 @@ etc/strongswan.d/charon-cmd/sha1.conf
+@@ -94,27 +90,6 @@ etc/strongswan.d/charon-cmd/sha1.conf
  etc/strongswan.d/charon-cmd/sha2.conf
  etc/strongswan.d/charon-cmd/tpm.conf
  etc/strongswan.d/charon-cmd/xcbc.conf
@@ -121,7 +97,6 @@ index d00691503..3db1af5b5 100644
 -etc/strongswan.d/charon-nm/curl.conf
 -etc/strongswan.d/charon-nm/curve25519.conf
 -etc/strongswan.d/charon-nm/fips-prf.conf
--etc/strongswan.d/charon-nm/gcrypt.conf
 -etc/strongswan.d/charon-nm/gmp.conf
 -etc/strongswan.d/charon-nm/hmac.conf
 -etc/strongswan.d/charon-nm/kdf.conf
@@ -150,14 +125,15 @@ index 97aaedabf..973172476 100644
 -etc/strongswan.d/charon-nm/gcm.conf
 -etc/strongswan.d/charon-nm/sshkey.conf
 diff --git a/debian/libstrongswan.install b/debian/libstrongswan.install
-index 5ce6459ae..7c80a3007 100644
+index 6bf29ae8c..12cda23c9 100644
 --- a/debian/libstrongswan.install
 +++ b/debian/libstrongswan.install
-@@ -61,18 +61,6 @@ etc/strongswan.d/charon-cmd/random.conf
+@@ -65,19 +65,6 @@ etc/strongswan.d/charon-cmd/random.conf
  etc/strongswan.d/charon-cmd/resolve.conf
  etc/strongswan.d/charon-cmd/revocation.conf
  etc/strongswan.d/charon-cmd/x509.conf
 -# charon-nm config files
+-etc/strongswan.d/charon-nm/compsigs.conf
 -etc/strongswan.d/charon-nm/constraints.conf
 -etc/strongswan.d/charon-nm/drbg.conf
 -etc/strongswan.d/charon-nm/nonce.conf
@@ -173,7 +149,7 @@ index 5ce6459ae..7c80a3007 100644
  etc/strongswan.conf
  etc/strongswan.d/iptfs.conf
 diff --git a/debian/rules b/debian/rules
-index b77e0750d..abc637a1c 100755
+index 14a06d77f..fcbd37d5d 100755
 --- a/debian/rules
 +++ b/debian/rules
 @@ -3,6 +3,15 @@ export DEB_LDFLAGS_MAINT_APPEND=-Wl,-O1
@@ -190,9 +166,9 @@ index b77e0750d..abc637a1c 100755
 +               --disable-sql
 +
  CONFIGUREARGS := --libdir=/usr/lib --libexecdir=/usr/lib \
+ 		--with-piddir=/run/strongswan \
  		--enable-addrblock \
- 		--enable-aes \
-@@ -102,7 +111,7 @@ endif
+@@ -94,7 +103,7 @@ endif
  deb_systemdsystemunitdir = $(shell pkg-config --variable=systemdsystemunitdir systemd | sed s,^/,,)
  
  override_dh_auto_configure:
@@ -201,21 +177,15 @@ index b77e0750d..abc637a1c 100755
  
  override_dh_auto_clean:
  	dh_auto_clean
-@@ -143,13 +152,11 @@ ifeq ($(DEB_HOST_ARCH_OS),linux)
+@@ -135,7 +144,6 @@ ifeq ($(DEB_HOST_ARCH_OS),linux)
  	dh_install -p libstrongswan usr/share/strongswan/templates/config/plugins/kernel-netlink.conf
  	dh_install -p libstrongswan etc/strongswan.d/charon/kernel-netlink.conf
  	dh_install -p libstrongswan etc/strongswan.d/charon-cmd/kernel-netlink.conf
 -	dh_install -p libstrongswan etc/strongswan.d/charon-nm/kernel-netlink.conf
  
- 	dh_install -p libstrongswan-extra-plugins usr/lib/ipsec/plugins/libstrongswan-af-alg.so
- 	dh_install -p libstrongswan-extra-plugins usr/share/strongswan/templates/config/plugins/af-alg.conf
- 	dh_install -p libstrongswan-extra-plugins etc/strongswan.d/charon/af-alg.conf
- 	dh_install -p libstrongswan-extra-plugins etc/strongswan.d/charon-cmd/af-alg.conf
--	dh_install -p libstrongswan-extra-plugins etc/strongswan.d/charon-nm/af-alg.conf
  	# the systemd service file only gets generated on Linux
  	dh_install -p strongswan-starter "$(deb_systemdsystemunitdir)/strongswan-starter.service"
- 	dh_link -p strongswan-starter "$(deb_systemdsystemunitdir)/strongswan-starter.service" "$(deb_systemdsystemunitdir)/ipsec.service"
-@@ -179,12 +186,10 @@ ifeq ($(DEB_HOST_ARCH_CPU),i386)
+@@ -161,12 +169,10 @@ ifeq ($(DEB_HOST_ARCH_CPU),i386)
  	dh_install -p libstrongswan-extra-plugins usr/share/strongswan/templates/config/plugins/rdrand.conf
  	dh_install -p libstrongswan-extra-plugins etc/strongswan.d/charon/rdrand.conf
  	dh_install -p libstrongswan-extra-plugins etc/strongswan.d/charon-cmd/rdrand.conf
@@ -228,7 +198,7 @@ index b77e0750d..abc637a1c 100755
  	dh_install -p libstrongswan-standard-plugins etc/strongswan.d/charon-cmd/aesni.conf
  endif
  
-@@ -193,12 +198,10 @@ ifeq ($(DEB_HOST_ARCH_CPU), amd64)
+@@ -175,12 +181,10 @@ ifeq ($(DEB_HOST_ARCH_CPU), amd64)
  	dh_install -p libstrongswan-extra-plugins usr/share/strongswan/templates/config/plugins/rdrand.conf
  	dh_install -p libstrongswan-extra-plugins etc/strongswan.d/charon/rdrand.conf
  	dh_install -p libstrongswan-extra-plugins etc/strongswan.d/charon-cmd/rdrand.conf
@@ -269,5 +239,5 @@ index 058193688..e69de29bb 100644
 -etc/strongswan.d/charon-nm.conf
 -usr/share/strongswan/templates/config/strongswan.d/charon-nm.conf
 -- 
-2.51.2
+2.39.5
 
