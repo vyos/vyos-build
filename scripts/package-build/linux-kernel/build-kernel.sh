@@ -65,10 +65,11 @@ fi
 # Note that the patches should be applied BEFORE the kernel config is generated
 # because patches may add new options!
 PATCH_DIR=${CWD}/patches/kernel
-for patch in $(ls ${PATCH_DIR})
+for patch in "${PATCH_DIR}"/*
 do
-    echo "I: Apply Kernel patch: ${PATCH_DIR}/${patch}"
-    patch -p1 < ${PATCH_DIR}/${patch}
+    [ -e "${patch}" ] || continue
+    echo "I: Apply Kernel patch: ${patch}"
+    patch -p1 < "${patch}"
 done
 
 # Change name of Signing Cert

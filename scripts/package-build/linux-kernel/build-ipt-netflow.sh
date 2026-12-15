@@ -23,10 +23,11 @@ fi
 
 # Possibly making fork makes more sense in this case?..
 PATCH_DIR=${CWD}/patches/ipt-netflow
-for patch in $(ls ${PATCH_DIR})
+for patch in "${PATCH_DIR}"/*
 do
-    echo "I: Apply ipt-netflow patch: ${PATCH_DIR}/${patch}"
-    patch -p1 < ${PATCH_DIR}/${patch}
+    [ -e "${patch}" ] || continue
+    echo "I: Apply ipt-netflow patch: ${patch}"
+    patch -p1 < "${patch}"
 done
 
 . ${KERNEL_VAR_FILE}
