@@ -83,14 +83,22 @@ CI_CONFIG_ARGS = {
     'default_nexthop6' : '2001:db8::ffff',
     }
 
-# netplan ID, set-name, MAC and addresses of every card the seed describes.
-# The VM gets only as many NICs as listed here, so the MACs must be the first
-# ones get_qemu_cmd() hands out.
+# netplan ID, set-name, expected interface name, MAC and addresses of every
+# card the seed describes. The VM gets only as many NICs as listed here, so the
+# MACs must be the first ones get_qemu_cmd() hands out.
 CI_INTERFACES = [
-    ('mgmt', 'eth0',  f'{macbase}:02'.lower(), ['192.0.2.1/25', '2001:db8::1/64']),
-    ('dmz',  'eth5',  f'{macbase}:00'.lower(), ['198.51.100.1/24']),
-    ('lan',  'eth10', f'{macbase}:03'.lower(), ['203.0.113.1/24']),
-    ('wan',  'eth15', f'{macbase}:01'.lower(), ['192.0.2.129/25']),
+    ('mgmt',  'eth0',  'eth0',  f'{macbase}:02'.lower(), ['192.0.2.1/25', '2001:db8::1/64']),
+    ('dmz',   'eth5',  'eth5',  f'{macbase}:00'.lower(), ['198.51.100.1/24']),
+    ('lan',   'eth10', 'eth10', f'{macbase}:03'.lower(), ['203.0.113.1/24']),
+    ('wan',   'eth15', 'eth15', f'{macbase}:01'.lower(), ['192.0.2.129/25']),
+    # VyOS can not give an ethernet card this set-name, the ID is used instead
+    ('eth20', 'lan1',  'eth20', f'{macbase}:04'.lower(), ['10.0.20.1/24']),
+    ]
+
+# netplan ID, parent netplan ID, VLAN ID, expected interface name and addresses
+CI_VLANS = [
+    ('v100', 'eth20', 100, 'eth20.100', ['10.0.100.1/24']),
+    ('v200', 'dmz',   200, 'eth5.200',  ['10.0.200.1/24']),
     ]
 
 tpm_folder = '/tmp/vyos_tpm_test'
@@ -1082,7 +1090,7 @@ def verify_cloud_init_mapping(c, log, mapping_file):
         deriving names from the hardware alone would put another card on
         eth0. The netplan IDs are labels only - the name is the set-name. """
     log.info('Verify the datasource order reached the mapping file')
-    expected = {ifname: mac for _, ifname, mac, _ in CI_INTERFACES}
+    expected = {ifname: mac for _, _, ifname, mac, _ in CI_INTERFACES}
 
     for ifname, mac in sorted(expected.items()):
         tmp = get_cmd_output(c, f'cat /sys/class/net/{ifname}/address').lower()
@@ -1409,15 +1417,26 @@ if args.cloud_init:
     # Name the cards against the order they sit in, the way a cloud hands out
     # an order of its own: not one of them keeps the name its slot would give
     # it, and the names are spaced apart. The IDs are role labels the way
-    # clouds write them, so only set-name may end up as an interface name.
+    # clouds write them, so only set-name may end up as an interface name -
+    # unless VyOS can not apply the set-name.
     network_config = 'version: 2\nethernets:\n'
-    for iface_id, ifname, mac, addresses in CI_INTERFACES:
+    for iface_id, set_name, _, mac, addresses in CI_INTERFACES:
         network_config += f"""  {iface_id}:
     match:
       macaddress: "{mac}"
-    set-name: {ifname}
+    set-name: {set_name}
     dhcp4: false
     dhcp6: false
+    addresses:
+"""
+        network_config += ''.join(f'      - {address}\n' for address in addresses)
+
+    # VLAN parents are referred to by netplan ID
+    network_config += 'vlans:\n'
+    for iface_id, link, vlan_id, _, addresses in CI_VLANS:
+        network_config += f"""  {iface_id}:
+    id: {vlan_id}
+    link: {link}
     addresses:
 """
         network_config += ''.join(f'      - {address}\n' for address in addresses)
@@ -1484,17 +1503,22 @@ try:
 
         # every card carries an address of its own, so a name on the wrong
         # wire shows up as an address on the wrong wire
-        for _, ifname, _, addresses in CI_INTERFACES:
+        expected_addresses = [(ifname, addresses) for _, _, ifname, _, addresses in CI_INTERFACES]
+        expected_addresses += [(ifname, addresses) for _, _, _, ifname, addresses in CI_VLANS]
+        for ifname, addresses in expected_addresses:
             for address in addresses:
                 family = 'inet6' if ':' in address else 'inet'
                 c.sendline(f'ip --json addr show dev {ifname} | jq -r \'.[0].addr_info[] | select(.family=="{family}" and .scope=="global" and (.temporary|not)) | "\\(.local)/\\(.prefixlen)"\'')
                 c.expect(address)
                 c.expect(op_mode_prompt)
 
-        roles = '|'.join(iface_id for iface_id, _, _, _ in CI_INTERFACES)
-        tmp = get_cmd_output(c, f'show configuration commands | grep -cE "ethernet ({roles})( |$)" || true')
+        # a netplan ID, or a set-name VyOS can not apply, must never become
+        # an interface name
+        unused = sorted({name for iface_id, set_name, ifname, _, _ in CI_INTERFACES
+                         for name in (iface_id, set_name) if name != ifname})
+        tmp = get_cmd_output(c, f'show configuration commands | grep -cE "ethernet ({"|".join(unused)})( |$)" || true')
         if tmp != '0':
-            raise Exception(f'a netplan ID was used as an interface name: {tmp!r} lines')
+            raise Exception(f'an unusable name was used as an interface name: {tmp!r} lines')
 
         # Valida default route nexthops
         c.sendline('ip -4 --json route show default | jq -r ".[0].gateway"')
