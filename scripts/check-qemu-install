@@ -134,8 +134,10 @@ SB_CUSTOM_CERT = os.path.join(SB_CERT_DIR, f'vyos-dev-{SB_DEV_YEAR}-linux.pem')
 # Development shim root certificate, placed in the image by build-vyos-image
 SB_MOK_DER = f'/var/lib/shim-signed/mok/vyos-dev-{SB_DEV_YEAR}-shim.der'
 # Expected Linux Kernel signature certificate of a VyOS CA signed image
-SB_VYOS_ISSUER = '/CN=VyOS Networks Secure Boot CA'
+SB_VYOS_CA = 'VyOS Networks Secure Boot CA'
 SB_VYOS_SUBJECT = '/CN=VyOS Networks Secure Boot Signer 2025 - linux'
+# Expected CA of the GRUB signature, GRUB comes signed from Debian
+SB_DEBIAN_CA = 'Debian Secure Boot CA'
 
 # Map QEMU arch
 QEMU_CONFIG = {
@@ -734,6 +736,15 @@ def BOOTLOADERchooseSerialConsole(child, live: bool) -> None:
         # T9214). basic_cli_tests() verifies the console settings.
 
     return None
+
+def verifySecureBootActive(c, log):
+    """ Expect every row of the "show secure-boot" table to report Yes """
+    c.sendline('show secure-boot')
+    for row in ['Supported by firmware', 'Enabled in firmware',
+                'Linux Kernel signed', 'Active']:
+        log.info(f'Verify Secure Boot "{row}" is Yes')
+        c.expect(re.escape(row) + r'\s+Yes')
+    c.expect(op_mode_prompt)
 
 def get_cmd_output(c, cmd, prompt=op_mode_prompt):
     """ Run cmd on the console and return its last line of output, stripped of
@@ -1462,9 +1473,7 @@ try:
 
     if args.secure_boot_test and not sb_custom_ca:
         log.info('Verify live system booted with UEFI Secure Boot enabled')
-        c.sendline('show secure-boot')
-        c.expect('SecureBoot enabled')
-        c.expect(op_mode_prompt)
+        verifySecureBootActive(c, log)
 
     #################################################
     # Cloud-Init comes with a pre-assembled ISO - just boot and test it
@@ -2126,6 +2135,13 @@ try:
         c.sendline('cat /proc/mdstat')
         c.expect(op_mode_prompt)
 
+        if args.uefi:
+            for mountpoint in ['/boot/efi', '/boot/efi2']:
+                log.info(f'Verify EFI System Partition is mounted read-only at {mountpoint}')
+                c.sendline(f'findmnt --noheadings --output FSTYPE,OPTIONS {mountpoint}')
+                c.expect(r'vfat\s+ro,')
+                c.expect(op_mode_prompt)
+
         shutdownVM(c, log, f'Shutdown VM and start with empty RAID member "{args.disk}"')
 
         if os.path.exists(args.disk):
@@ -2335,18 +2351,24 @@ try:
         c.expect(op_mode_prompt)
         log.info('Nested installer ISO testcase complete')
     elif args.secure_boot_test:
-        c.sendline('show secure-boot')
-        c.expect('SecureBoot enabled')
-        c.expect(op_mode_prompt)
+        verifySecureBootActive(c, log)
 
         c.sendline('show secure-boot detail')
+        log.info('Verify shim is signed by the Microsoft UEFI CA')
+        c.expect(r'shim\s+\S+:/EFI/VyOS/shimx64\.efi\s+Microsoft')
+        log.info('Verify GRUB is signed by the Debian Secure Boot CA')
+        c.expect(r'GRUB\s+\S+:/EFI/VyOS/grubx64\.efi\s+' + re.escape(SB_DEBIAN_CA))
         if sb_custom_ca:
-            c.expect('Issuer: ')
+            c.expect(r'Linux Kernel\s+/boot/vmlinuz\s+\S')
+            c.expect(op_mode_prompt)
         else:
             log.info('Verify Linux Kernel is signed by the VyOS Secure Boot CA')
-            c.expect(re.escape(f'Issuer:  {SB_VYOS_ISSUER}'))
-            c.expect(re.escape(f'Subject: {SB_VYOS_SUBJECT}'))
-        c.expect(op_mode_prompt)
+            c.expect(r'Linux Kernel\s+/boot/vmlinuz\s+' + re.escape(SB_VYOS_CA))
+            c.expect(op_mode_prompt)
+            # The signer certificate is only part of the raw output
+            c.sendline('/usr/libexec/vyos/op_mode/secure_boot.py show_detail --raw')
+            c.expect(re.escape(SB_VYOS_SUBJECT))
+            c.expect(op_mode_prompt)
     else:
         log.info('No testcase selected!')
 
