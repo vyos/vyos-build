@@ -1,0 +1,85 @@
+#!/bin/sh
+#
+# VyOS does not support network boot, yet MODULES=most copies every NIC driver
+# and its firmware into the initrd - about half of it. The rootfs loads these
+# drivers anyway. Drop them, everything that depends on them (e.g. FCoE/iSCSI
+# offload HBAs), and firmware no remaining module asks for. mkinitramfs runs
+# depmod after all hooks.
+
+PREREQ=""
+prereqs()
+{
+    echo "$PREREQ"
+}
+case $1 in
+prereqs)
+    prereqs
+    exit 0
+    ;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+MODDIR="${DESTDIR}/usr/lib/modules/${version}"
+FWDIR="${DESTDIR}/usr/lib/firmware"
+SYSMODDIR="/usr/lib/modules/${version}"
+[ -d "${MODDIR}" ] || exit 0
+
+present=$(mktemp)
+drop=$(mktemp)
+trap 'rm -f "${present}" "${drop}"' EXIT
+
+(cd "${MODDIR}" && find . -name '*.ko*' -type f | sed 's|^\./||') > "${present}"
+
+# Seed: network and InfiniBand drivers; then add every present module that
+# depends (directly or transitively) on a dropped one, until nothing changes.
+awk -v present="${present}" '
+    BEGIN {
+        while ((getline m < present) > 0) {
+            have[m] = 1
+            if (m ~ /^(kernel|updates)\/drivers\/(net|infiniband)\//)
+                gone[m] = 1
+        }
+    }
+    {
+        mod = $1; sub(/:$/, "", mod)
+        if (!(mod in have)) next
+        n++; name[n] = mod; deps[n] = $0
+    }
+    END {
+        do {
+            changed = 0
+            for (i = 1; i <= n; i++) {
+                if (name[i] in gone) continue
+                c = split(deps[i], d, " ")
+                for (j = 2; j <= c; j++)
+                    if (d[j] in gone) { gone[name[i]] = 1; changed = 1; break }
+            }
+        } while (changed)
+        for (m in gone) print m
+    }' "${SYSMODDIR}/modules.dep" > "${drop}"
+
+[ -s "${drop}" ] || exit 0
+
+fw_of() {
+    while read -r mod; do
+        modinfo -F firmware "${SYSMODDIR}/${mod}" 2>/dev/null
+    done | sort -u
+}
+
+keep_fw=$(grep -vxF -f "${drop}" "${present}" | fw_of)
+drop_fw=$(fw_of < "${drop}")
+
+# firmware names may carry wildcards, do not let the shell expand them
+set -f
+for fw in ${drop_fw}; do
+    if ! echo "${keep_fw}" | grep -qxF "${fw}"; then
+        rm -f "${FWDIR}/${fw}" "${FWDIR}/${fw}.xz" "${FWDIR}/${fw}.zst"
+    fi
+done
+
+(cd "${MODDIR}" && xargs rm -f < "${drop}")
+
+find "${MODDIR}" "${FWDIR}" -depth -type d -empty -delete 2>/dev/null
+
+exit 0
