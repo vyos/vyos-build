@@ -370,6 +370,18 @@ def build():
         build_config["packages"] += build_config["custom_package"]
         del build_config["custom_package"]
 
+    ## --custom-apt-key takes key files: store them like the keys of additional_repositories
+    ## (read here, before the chdir to the build dir, so relative paths still work)
+    if has_nonempty_key(build_config, "custom_apt_key"):
+        for key_file in build_config["custom_apt_key"]:
+            try:
+                with open(key_file, 'rb') as f:
+                    key_data = base64.b64encode(f.read()).decode()
+            except OSError as e:
+                raise ImageBuildError(f'Could not read APT key file {key_file}: {e}')
+            build_config["custom_apt_keys"].append({'name': os.path.basename(key_file), 'key': key_data})
+        del build_config["custom_apt_key"]
+
     ## Add architecture-dependent packages from the flavor
     if has_nonempty_key(build_config, "architectures"):
         arch = build_config["architecture"]
