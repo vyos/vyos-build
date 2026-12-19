@@ -597,7 +597,8 @@ menu clear
         artifacts = functools.reduce(
           lambda x, y: x + y,
           map(glob.glob, ['*.iso', '*.raw', '*.img', '*.xz', '*.ova', '*.ovf']))
-        iter(os.remove, artifacts)
+        for artifact in artifacts:
+            os.remove(artifact)
 
         ## Create the target ISO file path
         iso_file = f"vyos-{version_data['version']}-{build_config['build_flavor']}-{build_config['architecture']}.iso"
