@@ -321,10 +321,10 @@ def build():
     if pre_build_config['debian_security_mirror'] is None:
         pre_build_config['debian_security_mirror'] = pre_build_config['debian_mirror']
 
-    # Validate characters in version name
-    if args.get('version'):
+    # Validate characters in version name, whether it comes from the CLI or the flavor
+    if pre_build_config.get('version'):
         allowed = string.ascii_letters + string.digits + '.' + '-' + '+'
-        if not set(args['version']) <= set(allowed):
+        if not set(str(pre_build_config['version'])) <= set(allowed):
             raise ImageBuildError(f'Version string contains illegal character(s), allowed: {allowed}')
 
     ## Inject some useful hardcoded options
