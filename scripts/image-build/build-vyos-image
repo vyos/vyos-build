@@ -540,12 +540,12 @@ def build():
 NAME="VyOS"
 VERSION_ID="{version}"
 VERSION="{version} ({build_config['release_train']})"
-VERSION_CODENAME={build_defaults['release_train']}
+VERSION_CODENAME={build_config['release_train']}
 ID=vyos
 BUILD_ID="{build_git}"
-HOME_URL="{build_defaults['website_url']}"
-SUPPORT_URL="{build_defaults['support_url']}"
-BUG_REPORT_URL="{build_defaults['bugtracker_url']}"
+HOME_URL="{build_config['website_url']}"
+SUPPORT_URL="{build_config['support_url']}"
+BUG_REPORT_URL="{build_config['bugtracker_url']}"
 DOCUMENTATION_URL="{build_config['documentation_url']}"
 """
 
