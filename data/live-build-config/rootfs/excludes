@@ -72,3 +72,9 @@ usr/include/*
 # the running system invokes.
 usr/share/i18n/locales/!(en_*|i18n*|iso14651*|translit_*|POSIX|C)
 usr/share/i18n/charmaps/!(UTF-8*|ANSI_X3.4*)
+# The ISO /live directory carries kernel and initrd, the installer copies them
+# from there. Installed systems bind-mount their image directory over /boot,
+# so the copies in the rootfs would only ever be dead weight (~60MB).
+boot/vmlinuz*
+boot/initrd.img*
+boot/System.map*
