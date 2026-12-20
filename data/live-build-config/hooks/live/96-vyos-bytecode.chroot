@@ -1,0 +1,11 @@
+#!/bin/sh
+
+# live-build's stock hooks, which run before ours, delete every *.pyc below
+# /usr - including the bytecode the vyos-1x postinst created. Restore it for
+# the VyOS library only: boot imports it from many fresh interpreters, and
+# without bytecode each of them recompiles it on the first boot after an
+# install or upgrade, and on every live boot.
+
+echo I: Byte-compiling the VyOS Python library
+python3 -m compileall -q /usr/lib/python3/dist-packages/vyos || \
+    echo "W: byte-compiling the VyOS Python library failed"
