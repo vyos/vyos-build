@@ -32,6 +32,7 @@
 #    [--silent]     only print on errors
 #    [--debug]      print all communication with the device
 
+import atexit
 import sys
 import os
 import time
@@ -47,6 +48,7 @@ import platform
 
 from io import BytesIO
 from datetime import datetime
+from datetime import timedelta
 from glob import glob
 
 import tomli
@@ -539,6 +541,25 @@ if args.secure_boot_test:
         log.info('Secure Boot test: custom signing certificate found - enrolling MOK')
     else:
         log.info('Secure Boot test: no custom signing certificate - expecting VyOS CA signed image')
+
+time_start = time.monotonic()
+time_installed = None
+time_finished = None
+
+def log_timing_summary():
+    # Registered with atexit to also cover setup failures and sys.exit()
+    finished = time_finished or time.monotonic()
+    fmt = lambda sec: str(timedelta(seconds=round(sec)))
+    log.info('Timing summary:')
+    # --cloud-init boots a pre-installed disk image, there is no install phase
+    if time_installed is not None:
+        log.info(f'  Installation:       {fmt(time_installed - time_start)}')
+        log.info(f'  Testcase execution: {fmt(finished - time_installed)}')
+    elif not args.cloud_init:
+        log.info('  Installation:       did not complete')
+    log.info(f'  Total:              {fmt(finished - time_start)}')
+
+atexit.register(log_timing_summary)
 
 # Creating diskimage!!
 diskname_raid = None
@@ -1391,6 +1412,8 @@ if args.qemu_cmd:
                        iso_img=args.iso, vnc_enabled=args.vnc, secure_boot=args.secure_boot_test,
                        nested_cdrom_iso=nested_payload_iso_path, vmware=args.vmware)
     os.system(tmp)
+    # Interactive QEMU session, not a testcase
+    atexit.unregister(log_timing_summary)
     exit(0)
 
 if args.cloud_init:
@@ -1657,6 +1680,7 @@ try:
     #################################################
     waitForLogin(c, log)
     loginVM(c, log)
+    time_installed = time.monotonic()
 
     #################################################
     # Bootup hook scripts must be usable on a plain installed system
@@ -2393,6 +2417,8 @@ except Exception:
     log.error('Unknown error occurred!')
     traceback.print_exc()
     EXCEPTION = 1
+
+time_finished = time.monotonic()
 
 #################################################
 # Cleaning up
