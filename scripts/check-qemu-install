@@ -133,9 +133,9 @@ SB_CUSTOM_KEY = os.path.join(SB_CERT_DIR, f'vyos-dev-{SB_DEV_YEAR}-linux.key')
 SB_CUSTOM_CERT = os.path.join(SB_CERT_DIR, f'vyos-dev-{SB_DEV_YEAR}-linux.pem')
 # Development shim root certificate, placed in the image by build-vyos-image
 SB_MOK_DER = f'/var/lib/shim-signed/mok/vyos-dev-{SB_DEV_YEAR}-shim.der'
-# Expected Linux Kernel signature certificate of a VyOS CA signed image
+# Expected Linux Kernel signing certificate and CA of a VyOS CA signed image
 SB_VYOS_CA = 'VyOS Networks Secure Boot CA'
-SB_VYOS_SUBJECT = '/CN=VyOS Networks Secure Boot Signer 2025 - linux'
+SB_VYOS_SIGNER = 'VyOS Networks Secure Boot Signer 2025 - linux'
 # Expected CA of the GRUB signature, GRUB comes signed from Debian
 SB_DEBIAN_CA = 'Debian Secure Boot CA'
 
@@ -2353,22 +2353,26 @@ try:
     elif args.secure_boot_test:
         verifySecureBootActive(c, log)
 
-        c.sendline('show secure-boot detail')
-        log.info('Verify shim is signed by the Microsoft UEFI CA')
-        c.expect(r'shim\s+\S+:/EFI/VyOS/shimx64\.efi\s+Microsoft')
-        log.info('Verify GRUB is signed by the Debian Secure Boot CA')
-        c.expect(r'GRUB\s+\S+:/EFI/VyOS/grubx64\.efi\s+' + re.escape(SB_DEBIAN_CA))
+        # "Signed by" lists the signing certificate, then its issuers on the
+        # following lines, each prefixed with "->". Match on the output with
+        # terminal control sequences removed.
+        c.sendline('show secure-boot detail | no-more')
+        c.expect(op_mode_prompt)
+        detail = ansi_escape.sub('', c.before.decode(errors='replace'))
+        checks = [('shim is signed by the Microsoft UEFI CA',
+                   r'shim\s+\S+:/EFI/VyOS/shimx64\.efi\s+.+\s+->\s+Microsoft'),
+                  ('GRUB is signed by the Debian Secure Boot CA',
+                   r'GRUB\s+\S+:/EFI/VyOS/grubx64\.efi\s+.+\s+->\s+' + re.escape(SB_DEBIAN_CA))]
         if sb_custom_ca:
-            c.expect(r'Linux Kernel\s+/boot/vmlinuz\s+\S')
-            c.expect(op_mode_prompt)
+            checks.append(('Linux Kernel is signed', r'Linux Kernel\s+/boot/vmlinuz\s+\S'))
         else:
-            log.info('Verify Linux Kernel is signed by the VyOS Secure Boot CA')
-            c.expect(r'Linux Kernel\s+/boot/vmlinuz\s+' + re.escape(SB_VYOS_CA))
-            c.expect(op_mode_prompt)
-            # The signer certificate is only part of the raw output
-            c.sendline('/usr/libexec/vyos/op_mode/secure_boot.py show_detail --raw')
-            c.expect(re.escape(SB_VYOS_SUBJECT))
-            c.expect(op_mode_prompt)
+            checks.append(('Linux Kernel is signed by the VyOS Secure Boot CA',
+                           r'Linux Kernel\s+/boot/vmlinuz\s+' + re.escape(SB_VYOS_SIGNER) +
+                           r'\s+->\s+' + re.escape(SB_VYOS_CA)))
+        for description, pattern in checks:
+            log.info(f'Verify {description}')
+            if not re.search(pattern, detail):
+                raise Exception(f'"show secure-boot detail" does not show {description}')
     else:
         log.info('No testcase selected!')
 
