@@ -684,9 +684,11 @@ def BOOTLOADERchooseSerialConsole(child, live: bool) -> None:
 
     # XXX: UEFI systems directly load GRUB, BIOS systems fallback to ISOLINUX
     if live and args.uefi:
+        # Entries are labelled "VyOS <version> ...", match on what follows
         def expectSelected(title, timeout=15) -> bool:
             try:
-                child.expect_exact(b'*' + title, timeout=timeout)
+                child.expect(rb'\*VyOS [A-Za-z0-9.+-]+ ' + re.escape(title),
+                             timeout=timeout)
             except (pexpect.TIMEOUT, pexpect.EOF):
                 recent = child.before[-1500:]
                 log.warning(
@@ -714,7 +716,7 @@ def BOOTLOADERchooseSerialConsole(child, live: bool) -> None:
 
             # Ctrl-A is Home without the EFI console's escape-sequence parsing.
             child.sendcontrol('a')
-            if not expectSelected(b'Live system (vyos) - KVM console', timeout=1):
+            if not expectSelected(b'- KVM console', timeout=1):
                 if time.monotonic() >= autoboot:
                     attempts -= 1
                 continue
@@ -722,8 +724,8 @@ def BOOTLOADERchooseSerialConsole(child, live: bool) -> None:
             autoboot = 0
 
             for title in (
-                b'Live system (vyos fail-safe mode)',
-                b'Live system (vyos) - Serial console',
+                b'(fail-safe mode)',
+                b'- Serial console',
             ):
                 # Ctrl-N is Down without the escape-sequence parsing of arrow keys.
                 child.sendcontrol('n')
@@ -740,13 +742,13 @@ def BOOTLOADERchooseSerialConsole(child, live: bool) -> None:
         child.expect(ISOLINUX_STRING, timeout=BOOTLOADER_TMO)
         time.sleep(BOOTLOADER_LOAD_TMO)
 
-        # Boot Menu starts at Live system (vyos) - KVM console
+        # Boot Menu starts at VyOS <version> - KVM console
         child.send(KEY_DOWN)
         time.sleep(BOOTLOADER_SLEEP)
-        # Live system (vyos fail-safe mode)
+        # VyOS <version> (fail-safe mode)
         child.send(KEY_DOWN)
         time.sleep(BOOTLOADER_SLEEP)
-        # Live system (vyos) - Serial console - boot it up
+        # VyOS <version> - Serial console - boot it up
         child.send(KEY_RETURN)
     else:
         # Let UEFI start before GRUB
