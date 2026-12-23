@@ -208,6 +208,10 @@ parser.add_argument('--no-vpp', help='Execute testsuite without VPP tests',
 parser.add_argument('--huge-page-size', help='Huge page size (e.g., 2M, 1G)', type=str)
 parser.add_argument('--huge-page-count', help='Number of huge pages to allocate', type=int)
 parser.add_argument('--isolate-cpus', help='CPU cores to isolate (e.g., 1,3-4', type=str)
+parser.add_argument('--vpp-reboot-test', help='Execute VPP reboot tests',
+                action='store_true', default=False)
+parser.add_argument('--reboots', help='Number of reboots per VPP reboot test profile',
+                type=int, default=2)
 
 args = parser.parse_args()
 
@@ -491,10 +495,23 @@ if args.configtest:
     _primary_modes.append('--configtest')
 if args.secure_boot_test:
     _primary_modes.append('--secure-boot-test')
+if args.vpp_reboot_test:
+    _primary_modes.append('--vpp-reboot-test')
 if len(_primary_modes) > 1:
     log.error('Incompatible combination of testcase flags (%s): only one of '
         '--cloud-init, --test-image-update, --tpmtest, --ifnametest, --raid, '
-        '--smoketest, --configtest, --secure-boot-test may be set.', ', '.join(_primary_modes))
+        '--smoketest, --configtest, --secure-boot-test, --vpp-reboot-test may '
+        'be set.', ', '.join(_primary_modes))
+    sys.exit(1)
+
+if args.vpp_reboot_test and not (args.huge_page_size and args.huge_page_count
+                                 and args.isolate_cpus):
+    log.error('--vpp-reboot-test requires --huge-page-size, --huge-page-count '
+              'and --isolate-cpus')
+    sys.exit(1)
+
+if args.vpp_reboot_test and args.reboots < 1:
+    log.error('--reboots must be at least 1')
     sys.exit(1)
 
 if args.no_interfaces and not args.smoketest:
@@ -1445,6 +1462,73 @@ def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0
     c.expect(op_mode_prompt)
     if new_image_name in c.before.decode(errors='replace'):
         raise Exception(f'Image {new_image_name!r} still listed after delete')
+
+# VPP reboot test: commit a configuration profile, reboot, and check that VPP
+# comes back in the same state. Each profile adds to the previous one. The
+# profiles and the check script are part of the vyos-1x-smoketest package.
+VPP_REBOOT_TEST_DIR = '/usr/libexec/vyos/tests/smoke/vpp-reboot-test'
+
+def _vpp_profile_cmds(c, index):
+    """ Read the commands of a profile from the image under test """
+    c.sendline(f'cat {VPP_REBOOT_TEST_DIR}/profile-{index}.cmds')
+    c.expect(op_mode_prompt)
+    out = ansi_escape.sub('', c.before.decode(errors='replace'))
+    cmds = [line.strip() for line in out.splitlines() if line.startswith('set ')]
+    if not cmds:
+        raise Exception(f'No commands in VPP reboot test profile {index}')
+    return cmds
+
+def _vpp_apply(c, log, cmds):
+    c.sendline('configure')
+    c.expect(cfg_mode_prompt)
+    for cmd in cmds:
+        c.sendline(cmd)
+        c.expect(cfg_mode_prompt)
+        out = ansi_escape.sub('', c.before.decode(errors='replace'))
+        if re.search(r'Invalid command|Set failed|validation failed', out):
+            raise Exception(f'"{cmd}" was rejected: {out.strip()}')
+    log.info('Committing')
+    c.sendline('commit')
+    c.expect(cfg_mode_prompt, timeout=300)
+    out = ansi_escape.sub('', c.before.decode(errors='replace'))
+    if re.search(r'Commit failed|\[\[.*\]\] failed', out):
+        raise Exception(f'Commit failed: {out.strip()}')
+    c.sendline('save')
+    c.expect(cfg_mode_prompt)
+    c.sendline('exit')
+    c.expect(op_mode_prompt)
+
+def _vpp_state(c, log, action, what):
+    c.sendline(f'sudo {VPP_REBOOT_TEST_DIR}/vpp-state {action}')
+    i = c.expect(['VPP-STATE-OK', 'VPP-STATE-FAILED'], timeout=900)
+    out = ansi_escape.sub('', c.before.decode(errors='replace'))
+    for line in re.findall(r'VPP-LOG: (.*)', out):
+        log.warning(f'Error in the VPP log, {what}: {line.strip()}')
+    c.expect(op_mode_prompt)
+    if i == 1:
+        raise Exception(f'VPP state check failed: {what} - see the output above')
+    log.info(f'VPP state OK: {what}')
+
+def vpp_reboot_test(c, log):
+    # profile-1.cmds, profile-2.cmds, ... each adds to the ones before it
+    profiles = int(get_cmd_output(c, f'ls {VPP_REBOOT_TEST_DIR}/profile-*.cmds 2>/dev/null | wc -l'))
+    if not profiles:
+        raise Exception(f'{VPP_REBOOT_TEST_DIR} is missing in the image')
+    for index in range(1, profiles + 1):
+        cmds = _vpp_profile_cmds(c, index)
+        log.info(f'VPP reboot test: applying profile {index}')
+        _vpp_apply(c, log, cmds)
+
+        state_file = f'/config/vpp-reboot-test-{index}.json'
+        _vpp_state(c, log, f'save {state_file}', f'profile {index} after commit')
+
+        for n in range(1, args.reboots + 1):
+            log.info(f'VPP reboot test: profile {index}, reboot {n}/{args.reboots}')
+            c.sendline('reboot now')
+            waitForLogin(c, log)
+            loginVM(c, log)
+            _vpp_state(c, log, f'compare {state_file}',
+                       f'profile {index} after reboot {n}/{args.reboots}')
 
 if args.qemu_cmd:
     tmp = get_qemu_cmd(qemu_name, args.uefi, args.disk, raid=diskname_raid,
@@ -2543,6 +2627,8 @@ try:
             log.info(f'Verify {description}')
             if not re.search(pattern, detail):
                 raise Exception(f'"show secure-boot detail" does not show {description}')
+    elif args.vpp_reboot_test:
+        vpp_reboot_test(c, log)
     else:
         log.info('No testcase selected!')
 
