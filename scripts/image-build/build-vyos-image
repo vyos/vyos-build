@@ -321,10 +321,10 @@ def build():
     if pre_build_config['debian_security_mirror'] is None:
         pre_build_config['debian_security_mirror'] = pre_build_config['debian_mirror']
 
-    # Validate characters in version name
-    if args.get('version'):
+    # Validate characters in version name, whether it comes from the CLI or the flavor
+    if pre_build_config.get('version'):
         allowed = string.ascii_letters + string.digits + '.' + '-' + '+'
-        if not set(args['version']) <= set(allowed):
+        if not set(str(pre_build_config['version'])) <= set(allowed):
             raise ImageBuildError(f'Version string contains illegal character(s), allowed: {allowed}')
 
     ## Inject some useful hardcoded options
@@ -369,6 +369,18 @@ def build():
     if has_nonempty_key(build_config, "custom_package"):
         build_config["packages"] += build_config["custom_package"]
         del build_config["custom_package"]
+
+    ## --custom-apt-key takes key files: store them like the keys of additional_repositories
+    ## (read here, before the chdir to the build dir, so relative paths still work)
+    if has_nonempty_key(build_config, "custom_apt_key"):
+        for key_file in build_config["custom_apt_key"]:
+            try:
+                with open(key_file, 'rb') as f:
+                    key_data = base64.b64encode(f.read()).decode()
+            except OSError as e:
+                raise ImageBuildError(f'Could not read APT key file {key_file}: {e}')
+            build_config["custom_apt_keys"].append({'name': os.path.basename(key_file), 'key': key_data})
+        del build_config["custom_apt_key"]
 
     ## Add architecture-dependent packages from the flavor
     if has_nonempty_key(build_config, "architectures"):
@@ -528,12 +540,12 @@ def build():
 NAME="VyOS"
 VERSION_ID="{version}"
 VERSION="{version} ({build_config['release_train']})"
-VERSION_CODENAME={build_defaults['release_train']}
+VERSION_CODENAME={build_config['release_train']}
 ID=vyos
 BUILD_ID="{build_git}"
-HOME_URL="{build_defaults['website_url']}"
-SUPPORT_URL="{build_defaults['support_url']}"
-BUG_REPORT_URL="{build_defaults['bugtracker_url']}"
+HOME_URL="{build_config['website_url']}"
+SUPPORT_URL="{build_config['support_url']}"
+BUG_REPORT_URL="{build_config['bugtracker_url']}"
 DOCUMENTATION_URL="{build_config['documentation_url']}"
 """
 
@@ -597,7 +609,8 @@ menu clear
         artifacts = functools.reduce(
           lambda x, y: x + y,
           map(glob.glob, ['*.iso', '*.raw', '*.img', '*.xz', '*.ova', '*.ovf']))
-        iter(os.remove, artifacts)
+        for artifact in artifacts:
+            os.remove(artifact)
 
         ## Create the target ISO file path
         iso_file = f"vyos-{version_data['version']}-{build_config['build_flavor']}-{build_config['architecture']}.iso"
