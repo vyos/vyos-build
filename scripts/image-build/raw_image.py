@@ -155,7 +155,9 @@ def install_image(con, version):
 
     shutil.copy(f"{con.iso_dir}/{SQUASHFS_FILE}", f"{vyos_dir}/{version}.squashfs")
 
-    boot_files = glob(f'{con.squash_dir}/boot/*')
+    # The squashfs does not carry the kernel and initrd, the ISO does
+    boot_files = glob(f'{con.iso_dir}/live/vmlinuz*') + \
+                 glob(f'{con.iso_dir}/live/initrd*')
     boot_files = [f for f in boot_files if os.path.isfile(f)]
 
     for f in boot_files:
