@@ -197,7 +197,8 @@ rm -rf "${UNSQUASHFS}/opt/vyatta/share/vyatta-cfg/templates/system/option/perfor
 # Kernel - the container runs on the host Kernel which does not provide them:
 # ipt_NETFLOW (flow-accounting), jool (nat64), nf_conntrack_rtsp/nf_nat_rtsp
 # and ipoe/vlan_mon shipped with Accel-PPP
-for node in system/flow-accounting nat64 system/conntrack/modules/rtsp \
+for node in interfaces/openvpn/node.tag/offload nat64 \
+            system/flow-accounting system/conntrack/modules/rtsp \
             service/ipoe-server \
             service/pppoe-server/interface/node.tag/vlan-mon; do
     rm -rf "${UNSQUASHFS}/opt/vyatta/share/vyatta-cfg/templates/${node}"
