@@ -422,7 +422,8 @@ def build():
     ## Secure Boot - Copy public Keys to image
     sb_certs = 'data/certificates'
     if os.path.isdir(sb_certs):
-        shutil.copytree(sb_certs, f'{lb_config_dir}/includes.chroot/var/lib/shim-signed/mok')
+        shutil.copytree(sb_certs, f'{lb_config_dir}/includes.chroot/var/lib/shim-signed/mok',
+                        ignore=shutil.ignore_patterns('.gitignore'))
 
     # Switch to the build directory, this is crucial for the live-build work
     # because the effective build config files etc. are there.

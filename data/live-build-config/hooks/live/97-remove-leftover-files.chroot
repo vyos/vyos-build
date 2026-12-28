@@ -1,0 +1,19 @@
+#!/bin/sh
+
+# live-build drops chroot-only APT sources and preferences once the chroot
+# stage is done, but not the chroot-only keys that belong to them
+for key in /etc/apt/trusted.gpg.d/*.key.chroot.asc \
+           /etc/apt/trusted.gpg.d/*.key.chroot.gpg; do
+    [ -e "${key}" ] || continue
+    echo "I: Removing chroot-only APT key ${key}"
+    rm -f "${key}"
+done
+
+# Build-time leftovers: dpkg conffile copies (*.dpkg-new from conffiles
+# diverted by vyos-1x, *.dpkg-old from replaced ones) and the XML catalog
+# backups written by update-xmlcatalog
+find /etc -type f \( -name '*.dpkg-new' -o -name '*.dpkg-old' \
+    -o -path '/etc/xml/*.old' \) | while read -r file; do
+    echo "I: Removing ${file}"
+    rm -f "${file}"
+done
