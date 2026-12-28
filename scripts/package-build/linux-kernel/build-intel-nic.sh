@@ -37,7 +37,7 @@ if [ -d $PATCH_DIR ]; then
 fi
 
 PACKAGE_NAME=vyos-intel-${DRIVER_NAME}
-PACKAGE_VERSION=$(debian_version "$(git describe | sed s/^v//)")
+PACKAGE_VERSION=$(debian_version "$(git describe --tags | sed s/^v//)")
 
 debmake -n -y -p ${PACKAGE_NAME} -u ${PACKAGE_VERSION} \
     -e maintainers@vyos.net -f "VyOS Package Maintainers"
