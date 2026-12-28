@@ -25,7 +25,7 @@ TEST_MEM := $(shell awk '/MemTotal/{if ($$2/1024/1024 >= 10) print 8; else print
 # to their scripts via $(MAKECMDGOALS). Those extra words are also goals as
 # far as make is concerned, so without this they'd fall through to the `%:`
 # flavor rule below and run build-vyos-image with garbage arguments.
-TEST_TARGETS := test test-no-interfaces test-no-interfaces-no-vpp test-interfaces test-vpp testc testcvpp testraid test-secure-boot testtpm test-interface-naming test-interface-naming-vmware test-ci-qcow2 test-image-update qemu-live test-suite test-oci
+TEST_TARGETS := test test-no-interfaces test-no-interfaces-no-vpp test-interfaces test-vpp test-vpp-reboot testc testcvpp testraid test-secure-boot testtpm test-interface-naming test-interface-naming-vmware test-ci-qcow2 test-image-update qemu-live test-suite test-oci
 ifneq ($(filter $(TEST_TARGETS),$(firstword $(MAKECMDGOALS))),)
 $(eval $(filter-out $(firstword $(MAKECMDGOALS)),$(MAKECMDGOALS)):;@:)
 endif
@@ -62,6 +62,14 @@ test-interfaces:
 .ONESHELL:
 test-vpp:
 	scripts/check-qemu-install --debug --match="vpp" --smoketest --uefi --cpu $(TEST_CPUS) --memory $(TEST_MEM) --huge-page-size 2M --huge-page-count 1800 --isolate-cpus 2-3 --iso $(ISO_PATH) $(filter-out $@,$(MAKECMDGOALS))
+
+# VPP reboot test: five cumulative configuration profiles, each committed and
+# rebooted, with kernel and VPP state checked after every boot. The VM size is
+# fixed - from profile 3 on VPP runs 3 workers with a 4G main heap.
+.PHONY: test-vpp-reboot
+.ONESHELL:
+test-vpp-reboot:
+	scripts/check-qemu-install --debug --vpp-reboot-test --uefi --cpu 6 --memory 12 --huge-page-size 2M --huge-page-count 2400 --isolate-cpus 2-5 --iso $(ISO_PATH) $(filter-out $@,$(MAKECMDGOALS))
 
 .PHONY: testc
 .ONESHELL:
