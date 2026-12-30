@@ -148,6 +148,8 @@ SB_VYOS_CA = 'VyOS Networks Secure Boot CA'
 SB_VYOS_SIGNER = 'VyOS Networks Secure Boot Signer 2025 - linux'
 # Expected CA of the GRUB signature, GRUB comes signed from Debian
 SB_DEBIAN_CA = 'Debian Secure Boot CA'
+# Where an installed system mounts its EFI System Partitions, RAID-1 has two
+ESP_MOUNTPOINTS = ['/boot/efi', '/boot/efi2']
 
 # Map QEMU arch
 QEMU_CONFIG = {
@@ -1101,6 +1103,25 @@ def verify_bootup_scripts(c, log):
     log.info('Both bootup hook scripts are usable, nothing was miss-copied')
 
 
+def verify_esp_debian_stub(c, log):
+    """ Debian's signed GRUB has /EFI/debian built in as prefix. Without a
+        grub.cfg there it searches all drives for /.disk/info and boots an
+        attached install medium (T9923). Every ESP must carry a copy of the
+        VyOS stub there. """
+    for mountpoint in ESP_MOUNTPOINTS:
+        tmp = get_cmd_output(c, f'findmnt --noheadings --output FSTYPE {mountpoint}')
+        if tmp != 'vfat':
+            if mountpoint == ESP_MOUNTPOINTS[0]:
+                raise Exception(f'EFI System Partition is not mounted at {mountpoint}: {tmp!r}')
+            continue
+        log.info(f'Verify {mountpoint}/EFI/debian/grub.cfg matches the VyOS stub')
+        tmp = get_cmd_output(c, f'cmp {mountpoint}/EFI/VyOS/grub.cfg '
+                                f'{mountpoint}/EFI/debian/grub.cfg && echo OK || echo NO')
+        if tmp != 'OK':
+            raise Exception(f'{mountpoint}/EFI/debian/grub.cfg is missing or '
+                            f'differs from EFI/VyOS/grub.cfg: {tmp!r}')
+
+
 def verify_eth_mac_mapping(c, log, count=8):
     """ NICs are attached with a mix of drivers (see get_qemu_cmd()) to cover
         different naming schemes. Regardless of driver, udev must always
@@ -1825,9 +1846,15 @@ try:
     #################################################
     # Removing CD installation media
     #################################################
-    time.sleep(2)
-    log.info('eject installation media')
-    os.system(f'echo "eject -f drive-cd1" | socat - unix-connect:/tmp/qemu-monitor-socket-{args.disk}')
+    def eject_installation_media():
+        log.info('eject installation media')
+        os.system(f'echo "eject -f drive-cd1" | socat - unix-connect:/tmp/qemu-monitor-socket-{args.disk}')
+
+    # On UEFI the ISO stays attached for the first boot: the installed GRUB
+    # must not pick up the medium's menu (T9923).
+    if not args.uefi:
+        time.sleep(2)
+        eject_installation_media()
 
     #################################################
     # Booting installed system
@@ -1838,9 +1865,22 @@ try:
     #################################################
     # Logging into VyOS system
     #################################################
-    waitForLogin(c, log)
+    if args.uefi and args.iso:
+        # Menu entries are drawn before the countdown
+        if c.expect([rb'Live system \(vyos', b'The highlighted entry will be '
+                     b'executed automatically in'], timeout=60) == 0:
+            raise Exception('Installed system booted the GRUB menu of the '
+                            'attached installation media')
+        c.sendline('')
+    else:
+        waitForLogin(c, log)
     loginVM(c, log)
     time_installed = time.monotonic()
+
+    if args.uefi:
+        if args.iso:
+            eject_installation_media()
+        verify_esp_debian_stub(c, log)
 
     #################################################
     # Bootup hook scripts must be usable on a plain installed system
@@ -2414,7 +2454,7 @@ try:
         c.expect(op_mode_prompt)
 
         if args.uefi:
-            for mountpoint in ['/boot/efi', '/boot/efi2']:
+            for mountpoint in ESP_MOUNTPOINTS:
                 log.info(f'Verify EFI System Partition is mounted read-only at {mountpoint}')
                 c.sendline(f'findmnt --noheadings --output FSTYPE,OPTIONS {mountpoint}')
                 c.expect(r'vfat\s+ro,')
