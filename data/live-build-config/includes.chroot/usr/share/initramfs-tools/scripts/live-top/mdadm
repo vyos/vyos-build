@@ -10,6 +10,8 @@
 #
 # Debian ships the script as local-block; the 2015 release that the retired VyOS
 # live-boot fork was based on shipped it as local-top. Use whichever is present.
+# local-block stays first: local-top/mdadm is ours and starts arrays degraded;
+# live-boot runs it itself once its device scan reaches an md device.
 
 PREREQ=""
 
