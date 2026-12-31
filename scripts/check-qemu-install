@@ -1370,6 +1370,29 @@ def _running_image(c):
         raise Exception(f'Expected exactly one running image, got {running}')
     return running[0]
 
+# T9403: /config entries that must keep owner, group and mode across "add system image"
+OWNERSHIP_TEST_DIR = '/config/test-ownership'
+OWNERSHIP_TEST_SETUP = ' && '.join([
+    f'install -d -o 4000 -g 4000 -m 2750 {OWNERSHIP_TEST_DIR}',
+    f'install -o 4000 -g 4000 -m 644 /dev/null {OWNERSHIP_TEST_DIR}/pid',
+    f'install -o 1003 -g 100 -m 640 /dev/null {OWNERSHIP_TEST_DIR}/group',
+    f'install -o 0 -g 100 -m 2755 /dev/null {OWNERSHIP_TEST_DIR}/setgid',
+    f'install -o _kea -g _kea -m 640 /dev/null {OWNERSHIP_TEST_DIR}/system-account',
+    f'ln -s pid {OWNERSHIP_TEST_DIR}/link',
+    f'chown -h 4000:4000 {OWNERSHIP_TEST_DIR}/link',
+])
+
+def _config_ownership(c):
+    """ Return the 'uid:gid mode name' lines of the ownership test entries """
+    c.sendline(f'sudo find {OWNERSHIP_TEST_DIR} -printf "OWN %U:%G %m %p\\n" | sort')
+    c.expect(op_mode_prompt)
+    lines = ansi_escape.sub('', c.before.decode(errors='replace')).splitlines()
+    # the echoed command holds the format string, not digits
+    entries = [line.strip() for line in lines if re.match(r'OWN \d+:\d+ \d+ /', line.strip())]
+    if len(entries) != 6:
+        raise Exception(f'Expected 6 ownership test entries, got {entries}')
+    return entries
+
 def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0.1', use_vrf=False,
                                boot_test=False):
     """One add-system-image/delete cycle for nested ISO over HTTP (optional Linux VRF + VyOS vrf arg).
@@ -1379,6 +1402,11 @@ def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0
     if boot_test:
         previous_image = _running_image(c)
         log.info(f'Currently running image: {previous_image}')
+
+        log.info('Create /config entries owned by other users (T9403)')
+        c.sendline(f"sudo sh -c '{OWNERSHIP_TEST_SETUP}'")
+        c.expect(op_mode_prompt)
+        expected_ownership = _config_ownership(c)
 
     vrf_exec = ''
     if use_vrf:
@@ -1469,6 +1497,12 @@ def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0
             raise Exception(f'Did not boot into upgraded image {new_image_name!r}')
         log.info(f'Booted into upgraded image {new_image_name}')
 
+        ownership = _config_ownership(c)
+        if ownership != expected_ownership:
+            raise Exception('Ownership in /config changed by the upgrade: '
+                            f'expected {expected_ownership}, got {ownership}')
+        log.info('Ownership in /config preserved by the upgrade')
+
         # The running image cannot be deleted - boot the original one again
         log.info(f'Restoring {previous_image} as default boot image')
         c.sendline(f'set system image default-boot {previous_image}')
@@ -1479,6 +1513,9 @@ def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0
         loginVM(c, log)
         if _running_image(c) != previous_image:
             raise Exception(f'Did not boot back into image {previous_image!r}')
+
+        c.sendline(f'sudo rm -rf {OWNERSHIP_TEST_DIR}')
+        c.expect(op_mode_prompt)
 
     c.sendline(f'TERM=dumb delete system image {new_image_name}')
     deadline = time.time() + timeout
