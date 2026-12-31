@@ -13,6 +13,13 @@ KEEP_UNCOMPRESSED=$2
 SIGN_FILE="${KERNEL_DIR}/scripts/sign-file"
 CONFIG_FILE="${KERNEL_DIR}/.config"
 
+# The kernel is built with CONFIG_DEBUG_INFO (BTF for pwru), and nothing else
+# strips out-of-tree modules - ice.ko alone ends up at 66MB. --strip-debug
+# keeps .BTF. Must run before sign-file, stripping invalidates the signature.
+find ${MODULE_DIR} -type f -name \*.ko | while read MODULE; do
+  strip --strip-debug ${MODULE}
+done
+
 if [ -f ${EPHEMERAL_KEY} ] && [ -f ${EPHEMERAL_CERT} ]; then
     find ${MODULE_DIR} -type f -name \*.ko | while read MODULE; do
       echo "I: Signing ${MODULE} ..."
