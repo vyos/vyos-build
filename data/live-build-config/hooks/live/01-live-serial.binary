@@ -38,3 +38,12 @@ echo "\n$ISOLINUX_MENUENTRY" | sed \
     -e 's/Live system \((.*vyos)\)/Live system \1 - Serial console/' \
     -e "s/$KVM_CONSOLE/$SERIAL_CONSOLE/g" >> $ISOLINUX_PATH
 
+# Name the image version instead of the generic "Live system (vyos)"
+VERSION=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' version.json 2>/dev/null)
+if [ -n "${VERSION}" ]; then
+    sed -i \
+        -e "s|Live system (vyos fail-safe mode)|VyOS ${VERSION} (fail-safe mode)|" \
+        -e "s|Live system (vyos)|VyOS ${VERSION}|" \
+        $GRUB_PATH $ISOLINUX_PATH
+fi
+
