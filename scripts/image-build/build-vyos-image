@@ -55,6 +55,10 @@ def supplier_from_contact_string(raw):
         return {'contact': [{'email': raw.strip()}]}
     return {'name': raw.strip()}
 
+def redact_url_userinfo(text):
+    # Strip credentials from http(s) URLs anywhere in text, keep host and path
+    return re.sub(r'(https?://)[^/@\s]+@', r'\1', str(text))
+
 def component_supplier(comp, vyos_supplier, go_authors_supplier):
     # Return the supplier field for CycloneDX components.
 
@@ -158,25 +162,81 @@ def build():
     except Exception as e:
         raise ImageBuildError(f'Failed to open the defaults file {defaults.DEFAULTS_FILE}: {e}')
 
-    # Checkout vyos-1x under build directory
+    # Checkout vyos-1x under build directory. A local packages/vyos-1x checkout
+    # carrying the branch is preferred: no network needed and helpers match
+    # the vyos-1x under test.
     try:
         branch_name = build_defaults['vyos_branch']
-        url_vyos_1x = os.getenv('VYOS1X_REPO_URL', default='https://github.com/vyos/vyos-1x')
         path_vyos_1x = os.path.join(defaults.BUILD_DIR, 'vyos-1x')
-        try:
-            repo_vyos_1x = git.Repo.clone_from(url_vyos_1x, path_vyos_1x, no_checkout=True)
-        except git.GitCommandError:
-            if os.path.exists(path_vyos_1x):
-                try:
-                    repo_vyos_1x = git.Repo(path_vyos_1x)
-                except git.GitError:
-                    raise ImageBuildError(f'Corrupted vyos-1x git repo: {path_vyos_1x}; remove')
+        local_vyos_1x = os.path.abspath(os.path.join('packages', 'vyos-1x'))
+        # The build runs as root on a user-owned checkout
+        local_git_env = {'GIT_CONFIG_COUNT': '1',
+                         'GIT_CONFIG_KEY_0': 'safe.directory',
+                         'GIT_CONFIG_VALUE_0': local_vyos_1x}
+
+        def is_local_source():
+            if not os.path.exists(os.path.join(local_vyos_1x, '.git')):
+                return False
+            env = {**os.environ, **local_git_env}
+            # --show-toplevel guards against resolving to the enclosing vyos-build repo
+            top = subprocess.run(['git', '-C', local_vyos_1x, 'rev-parse', '--show-toplevel'],
+                                 env=env, capture_output=True, text=True)
+            if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(local_vyos_1x):
+                return False
+            ref = subprocess.run(['git', '-C', local_vyos_1x, 'rev-parse', '--verify', '--quiet',
+                                  f'refs/heads/{branch_name}'], env=env, capture_output=True)
+            return ref.returncode == 0
+
+        url_vyos_1x = os.getenv('VYOS1X_REPO_URL')
+        if not url_vyos_1x:
+            if is_local_source():
+                url_vyos_1x = local_vyos_1x
             else:
-                raise
-        # alternatively, pass commit hash or tag as arg:
-        repo_vyos_1x.git.checkout(branch_name)
+                url_vyos_1x = 'https://github.com/vyos/vyos-1x'
+        git_env = {}
+        if url_vyos_1x == local_vyos_1x:
+            git_env = dict(local_git_env)
+            # Newer git may check ownership of the git dir rather than the worktree
+            git_dir = subprocess.run(['git', '-C', local_vyos_1x, 'rev-parse', '--absolute-git-dir'],
+                                     env={**os.environ, **local_git_env}, capture_output=True, text=True)
+            if git_dir.returncode == 0 and git_dir.stdout.strip():
+                git_env.update({'GIT_CONFIG_COUNT': '2',
+                                'GIT_CONFIG_KEY_1': 'safe.directory',
+                                'GIT_CONFIG_VALUE_1': git_dir.stdout.strip()})
+
+        repo_vyos_1x = None
+        if os.path.exists(path_vyos_1x):
+            try:
+                repo_vyos_1x = git.Repo(path_vyos_1x)
+                current_url = repo_vyos_1x.remotes.origin.url
+            except (git.GitError, AttributeError, IndexError, ValueError):
+                raise ImageBuildError(f'Corrupted vyos-1x git repo: {path_vyos_1x}; remove')
+            # Re-clone only when switching to or from the local checkout, so a
+            # manually pre-cloned tree (e.g. via SSH) is kept
+            if (current_url == local_vyos_1x) != (url_vyos_1x == local_vyos_1x):
+                print(f'I: vyos-1x source changed from {redact_url_userinfo(current_url)}, re-cloning')
+                shutil.rmtree(path_vyos_1x)
+                repo_vyos_1x = None
+            else:
+                try:
+                    repo_vyos_1x.git.fetch('origin', env=git_env)
+                except git.GitCommandError as e:
+                    print(f'W: Could not update vyos-1x from {redact_url_userinfo(current_url)}, '
+                          f'using existing checkout: {redact_url_userinfo(e.stderr.strip())}')
+        if repo_vyos_1x is None:
+            repo_vyos_1x = git.Repo.clone_from(url_vyos_1x, path_vyos_1x, no_checkout=True, env=git_env)
+
+        try:
+            repo_vyos_1x.git.rev_parse('--verify', '--quiet', f'refs/remotes/origin/{branch_name}')
+            repo_vyos_1x.git.checkout('-B', branch_name, f'origin/{branch_name}')
+        except git.GitCommandError:
+            # not a branch: commit hash or tag
+            repo_vyos_1x.git.checkout(branch_name)
+        print(f'I: Using vyos-1x from {redact_url_userinfo(repo_vyos_1x.remotes.origin.url)} ({branch_name} @ {repo_vyos_1x.head.commit.hexsha[:12]})')
+    except ImageBuildError:
+        raise
     except Exception as e:
-        raise ImageBuildError(f'Could not retrieve vyos-1x from branch {branch_name}: {repr(e)}')
+        raise ImageBuildError(f'Could not retrieve vyos-1x from branch {branch_name}: {redact_url_userinfo(repr(e))}')
 
     # Add the vyos-1x directory to the Python path so that
     # we can import modules from it.

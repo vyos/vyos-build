@@ -54,6 +54,11 @@ cd ../.. && sudo ./build-vyos-image generic --architecture amd64
 - Confirm what landed rather than assuming: the version string carries the
   git describe of the source tree, so
   `grep <short-sha> <build-log>` shows whether the intended build went in.
+- The build also needs a vyos-1x source tree at `build/vyos-1x` for its
+  Python helpers and templates. If `packages/vyos-1x` is a git checkout with a
+  local `vyos_branch` branch (see `data/defaults.toml`), it is cloned from
+  there - committed state only, no network or credentials. Otherwise the
+  GitHub repo is used. `VYOS1X_REPO_URL` overrides both.
 
 ## Testing instructions
 
