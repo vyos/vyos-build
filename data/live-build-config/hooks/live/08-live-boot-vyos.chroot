@@ -64,6 +64,15 @@ check_upstream get_custom_mounts \
 check_upstream what_is_mounted_on \
 	c0a5661a73a1cf38d6c0e543409d4571cb95478d094d33ac7dd4ae3c962dedb1
 
+# T9789: a RAID-1 system boots from one disk only because check_dev() runs
+# /scripts/local-top/mdadm (ours, starts arrays degraded) for md devices.
+if ! awk '/^check_dev \(\)/,/^}$/' "${UPSTREAM}" | grep -q '/scripts/local-top/mdadm'
+then
+	echo "E: check_dev() in live-boot ${LB_VERSION} no longer runs" >&2
+	echo "E: /scripts/local-top/mdadm - degraded RAID-1 boot (T9789) breaks" >&2
+	exit 1
+fi
+
 # Assert the VyOS deviations are actually present, so that a careless re-sync
 # cannot quietly restore upstream behaviour.
 check_ours()

@@ -1,0 +1,29 @@
+#!/bin/sh
+#
+# live-boot runs /scripts/local-top/mdadm when its search for the live medium
+# reaches an md device. With a RAID-1 member missing, incremental assembly
+# leaves the array inactive while it holds the remaining member, so neither
+# can be mounted. Start such arrays degraded, as mdadm's own last resort does.
+# This covers every inactive array, not just the one live-boot is probing.
+#
+# T9789: this has to be part of the ISO's initrd - "add system image" copies
+# it unchanged, so an image added on a RAID-1 system boots from one disk.
+
+PREREQ=""
+
+prereqs()
+{
+	echo "${PREREQ}"
+}
+
+case "${1}" in
+	prereqs)
+		prereqs
+		exit 0
+		;;
+esac
+
+mdadm -q --run /dev/md?* || true
+mdadm -q --assemble --scan --run || true
+
+exit 0

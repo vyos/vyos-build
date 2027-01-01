@@ -74,6 +74,7 @@ NESTED_HTTP_VRF_DUMMY = 'dum8000'
 NESTED_HTTP_VRF_TABLE = '42042'
 NESTED_HTTP_VRF_ADDR = '198.51.100.99'  # RFC 5737 TEST-NET-3: bind address for http.server inside VRF
 NESTED_HTTP_MOUNT_POINT = '/mnt/nested_installer_iso'
+RAID_ADDED_IMAGE_NAME = 'raid-added-image'
 
 # RFC7042 section 2.1.2 MAC addresses used for documentation
 macbase = '00:00:5E:00:53'
@@ -450,7 +451,8 @@ def waitForLogin(child, log, timeout=20) -> None:
 
 def loginVM(c, log):
     log.info('Waiting for login prompt')
-    c.expect('[Ll]ogin:', timeout=600)
+    if c.expect(['[Ll]ogin:', r'\(initramfs\) '], timeout=600) == 1:
+        raise Exception('Boot stopped at the initramfs shell')
     c.sendline(default_user)
     c.expect('[Pp]assword:')
     c.sendline(default_password)
@@ -612,7 +614,8 @@ if args.raid:
 gen_disk(args.disk)
 
 nested_payload_iso_path = None
-if args.test_image_update:
+# --raid adds the image to the RAID-1 system as well (T9789)
+if args.test_image_update or args.raid:
     if os.path.isdir(NESTED_ISO_DATA_DIR):
         shutil.rmtree(NESTED_ISO_DATA_DIR)
     os.makedirs(NESTED_ISO_DATA_DIR)
@@ -1396,37 +1399,11 @@ def _config_ownership(c):
         raise Exception(f'Expected 6 ownership test entries, got {entries}')
     return entries
 
-def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0.1', use_vrf=False,
-                               boot_test=False):
-    """One add-system-image/delete cycle for nested ISO over HTTP (optional Linux VRF + VyOS vrf arg).
-    With boot_test the new image is made default, booted and then the original image restored."""
+def _add_system_image(c, log, new_image_name, set_default, server_bind_host='127.0.0.1', vrf=None):
+    """Add the nested ISO as image new_image_name, served over HTTP from inside the VM
+    (by Linux VRF vrf, passed to "add system image" too, if given)"""
     url = f'http://{server_bind_host}:{NESTED_HTTP_SERV_PORT}/{NESTED_INNER_ISO_NAME}'
-
-    if boot_test:
-        previous_image = _running_image(c)
-        log.info(f'Currently running image: {previous_image}')
-
-        log.info('Create /config entries owned by other users (T9403)')
-        c.sendline(f"sudo sh -c '{OWNERSHIP_TEST_SETUP}'")
-        c.expect(op_mode_prompt)
-        expected_ownership = _config_ownership(c)
-
-    vrf_exec = ''
-    if use_vrf:
-        log.info(f'Configure VRF ({NESTED_HTTP_VRF_NAME}) for HTTP server - used for image update ')
-        vrf_exec = f'ip vrf exec {NESTED_HTTP_VRF_NAME} '
-        c.sendline('configure')
-        c.expect(cfg_mode_prompt)
-        c.sendline(f'set vrf name {NESTED_HTTP_VRF_NAME} table {NESTED_HTTP_VRF_TABLE}')
-        c.expect(cfg_mode_prompt)
-        c.sendline(f'set interfaces dummy {NESTED_HTTP_VRF_DUMMY} address {server_bind_host}/32')
-        c.expect(cfg_mode_prompt)
-        c.sendline(f'set interfaces dummy {NESTED_HTTP_VRF_DUMMY} vrf {NESTED_HTTP_VRF_NAME}')
-        c.expect(cfg_mode_prompt)
-        c.sendline('commit')
-        c.expect(cfg_mode_prompt)
-        c.sendline('exit')
-        c.expect(op_mode_prompt)
+    vrf_exec = f'ip vrf exec {vrf} ' if vrf else ''
 
     c.sendline(
         f'sudo bash -c \'{vrf_exec}python3 -m http.server {NESTED_HTTP_SERV_PORT} --bind {server_bind_host} '
@@ -1437,8 +1414,8 @@ def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0
     time.sleep(5) # Wait for HTTP server to start
 
     update_cmd_cli = f'TERM=dumb add system image {url}'
-    if use_vrf:
-        update_cmd_cli = f'{update_cmd_cli} vrf {NESTED_HTTP_VRF_NAME}'
+    if vrf:
+        update_cmd_cli = f'{update_cmd_cli} vrf {vrf}'
     c.sendline(update_cmd_cli)
 
     timeout = 600
@@ -1463,7 +1440,7 @@ def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0
         if i == 0:
             c.sendline(new_image_name)
         elif i == 1:
-            c.sendline('y' if boot_test else 'n')
+            c.sendline('y' if set_default else 'n')
         elif i == 2:
             c.sendline('y')
         elif i == 3:
@@ -1490,6 +1467,50 @@ def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0
 
     c.sendline(f'sudo fuser -k {NESTED_HTTP_SERV_PORT}/tcp 2>/dev/null || true')
     c.expect(op_mode_prompt)
+
+def _raid_array(c, members):
+    """ Return the name of the active RAID-1 array, which must have members disks """
+    c.sendline('cat /proc/mdstat')
+    c.expect(op_mode_prompt)
+    mdstat = ansi_escape.sub('', c.before.decode(errors='replace'))
+    match = re.search(r'^(md\d+) : active (?:\(auto-read-only\) )?raid1 .*\n.*\[2/(\d)\]', mdstat, re.MULTILINE)
+    if not match:
+        raise Exception('No active RAID-1 array found')
+    if int(match.group(2)) != members:
+        raise Exception(f'RAID-1 array {match.group(1)} has {match.group(2)} members, expected {members}')
+    return match.group(1)
+
+def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0.1', use_vrf=False,
+                               boot_test=False):
+    """One add-system-image/delete cycle for nested ISO over HTTP (optional Linux VRF + VyOS vrf arg).
+    With boot_test the new image is made default, booted and then the original image restored."""
+    if boot_test:
+        previous_image = _running_image(c)
+        log.info(f'Currently running image: {previous_image}')
+
+        log.info('Create /config entries owned by other users (T9403)')
+        c.sendline(f"sudo sh -c '{OWNERSHIP_TEST_SETUP}'")
+        c.expect(op_mode_prompt)
+        expected_ownership = _config_ownership(c)
+
+    if use_vrf:
+        log.info(f'Configure VRF ({NESTED_HTTP_VRF_NAME}) for HTTP server - used for image update ')
+        c.sendline('configure')
+        c.expect(cfg_mode_prompt)
+        c.sendline(f'set vrf name {NESTED_HTTP_VRF_NAME} table {NESTED_HTTP_VRF_TABLE}')
+        c.expect(cfg_mode_prompt)
+        c.sendline(f'set interfaces dummy {NESTED_HTTP_VRF_DUMMY} address {server_bind_host}/32')
+        c.expect(cfg_mode_prompt)
+        c.sendline(f'set interfaces dummy {NESTED_HTTP_VRF_DUMMY} vrf {NESTED_HTTP_VRF_NAME}')
+        c.expect(cfg_mode_prompt)
+        c.sendline('commit')
+        c.expect(cfg_mode_prompt)
+        c.sendline('exit')
+        c.expect(op_mode_prompt)
+
+    _add_system_image(c, log, new_image_name, set_default=boot_test,
+                      server_bind_host=server_bind_host,
+                      vrf=NESTED_HTTP_VRF_NAME if use_vrf else None)
 
     if boot_test:
         log.info(f'Rebooting into upgraded image {new_image_name}')
@@ -1521,6 +1542,7 @@ def _image_update_cli_sequence(c, log, new_image_name, server_bind_host='127.0.0
         c.expect(op_mode_prompt)
 
     c.sendline(f'TERM=dumb delete system image {new_image_name}')
+    timeout = 600
     deadline = time.time() + timeout
     while time.time() < deadline:
         j = c.expect([
@@ -1809,8 +1831,8 @@ try:
         c.sendline('y')
         c.expect('\nInstallation will delete all data on both drives. Continue?.*')
         c.sendline('y')
-        # Creating the RAID array and the subsequent update-initramfs regularly
-        # take longer than the default expect timeout
+        # Creating the RAID array regularly takes longer than the default
+        # expect timeout
         c.expect('\nWhich file would you like as boot config?.*', timeout=300)
         c.sendline('')
     else:
@@ -2490,8 +2512,8 @@ try:
     elif args.raid:
         # Verify RAID subsystem - by deleting a disk and re-create the array
         # from scratch
-        c.sendline('cat /proc/mdstat')
-        c.expect(op_mode_prompt)
+        _raid_array(c, 2)
+        installed_image = _running_image(c)
 
         if args.uefi:
             for mountpoint in ESP_MOUNTPOINTS:
@@ -2499,6 +2521,14 @@ try:
                 c.sendline(f'findmnt --noheadings --output FSTYPE,OPTIONS {mountpoint}')
                 c.expect(r'vfat\s+ro,')
                 c.expect(op_mode_prompt)
+
+        # T9789: an added image does not get the installer's initrd, it must
+        # boot from one disk with the initrd it ships
+        log.info(f'Add image {RAID_ADDED_IMAGE_NAME} as default boot image')
+        _mount_nested_iso(c, log)
+        _add_system_image(c, log, RAID_ADDED_IMAGE_NAME, set_default=True)
+        c.sendline(f'sudo umount {NESTED_HTTP_MOUNT_POINT}')
+        c.expect(op_mode_prompt)
 
         shutdownVM(c, log, f'Shutdown VM and start with empty RAID member "{args.disk}"')
 
@@ -2528,8 +2558,22 @@ try:
         waitForLogin(c, log)
         loginVM(c, log)
 
-        c.sendline('cat /proc/mdstat')
+        if _running_image(c) != RAID_ADDED_IMAGE_NAME:
+            raise Exception(f'Did not boot into added image {RAID_ADDED_IMAGE_NAME!r}')
+        _raid_array(c, 1)
+        log.info(f'Added image {RAID_ADDED_IMAGE_NAME} booted from one RAID-1 disk')
+
+        log.info(f'Restoring {installed_image} as default boot image')
+        c.sendline(f'set system image default-boot {installed_image}')
+        c.expect('is now default boot image')
         c.expect(op_mode_prompt)
+        c.sendline('reboot now')
+        waitForLogin(c, log)
+        loginVM(c, log)
+        if _running_image(c) != installed_image:
+            raise Exception(f'Did not boot back into installed image {installed_image!r}')
+        raid_name = _raid_array(c, 1)
+        log.info(f'Installed image {installed_image} booted from one RAID-1 disk')
 
         # Re-partitioning a disk and adding it back to the array can take
         # significantly longer then the default pexpect timeout of 30 seconds
@@ -2539,7 +2583,7 @@ try:
 
         def raid_diagnostics_and_fail(step):
             for diag in ['cat /proc/mdstat', 'lsblk',
-                         'sudo mdadm --detail /dev/md0',
+                         f'sudo mdadm --detail /dev/{raid_name}',
                          'sudo journalctl -b --no-pager | grep -i mdadm | tail -n 20']:
                 c.sendline(diag)
                 c.expect(op_mode_prompt)
@@ -2557,11 +2601,11 @@ try:
             c.expect(op_mode_prompt, timeout=raid_timeout)
             raid_diagnostics_and_fail('re-formatting new member')
 
-        log.info('Add member to RAID1 (md0)')
-        c.sendline('add raid md0 by-id member drive-hd1-part3')
+        log.info(f'Add member to RAID1 ({raid_name})')
+        c.sendline(f'add raid {raid_name} by-id member drive-hd1-part3')
         if c.expect([raid_error, op_mode_prompt], timeout=raid_timeout) == 0:
             c.expect(op_mode_prompt, timeout=raid_timeout)
-            raid_diagnostics_and_fail('adding member to md0')
+            raid_diagnostics_and_fail(f'adding member to {raid_name}')
 
         log.info('Now we need to wait for re-sync to complete')
 
@@ -2589,8 +2633,7 @@ try:
 
         loginVM(c, log)
 
-        c.sendline('cat /proc/mdstat')
-        c.expect(op_mode_prompt)
+        _raid_array(c, 2)
 
     elif args.smoketest:
         # run default smoketest suite
@@ -2769,7 +2812,7 @@ if tpm_process:
     tpm_process.terminate()
     tpm_process.join()
 
-if args.test_image_update:
+if args.test_image_update or args.raid:
     try:
         if os.path.isdir(NESTED_ISO_DATA_DIR):
             shutil.rmtree(NESTED_ISO_DATA_DIR)
