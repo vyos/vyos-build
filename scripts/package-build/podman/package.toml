@@ -171,7 +171,7 @@ sudo ln -sf "$HOME/.cargo/bin/rustup" /usr/local/bin/rustup
 
 [[packages]]
 name = "podman"
-commit_id = "v5.8.8"
+commit_id = "v5.8.11"
 scm_url = "https://github.com/containers/podman"
 
 #build_cmd = "cd ..; ./build.sh"
